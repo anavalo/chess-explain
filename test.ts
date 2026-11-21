@@ -204,6 +204,21 @@ assert.deepEqual(lineToLeaf(pos(afterD5), sanToUci(afterD5, ['exd5', 'Qxd5'])).l
 const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 assert.deepEqual(lineToLeaf(pos(afterE4), sanToUci(afterE4, ['e5', 'Nf3', 'Nc6'])).leafSans, ['1...e5', '2.Nf3', 'Nc6']);
 
+// MultiPV lines: the real end of a 2M-node MultiPV 2 search (quiet-132 0fm0O2a2-19b). At depth 22 Nf5 and g6 swap and
+// the search stops with line 2 only a bound, so the last exact line 2 is depth 21's Nf5, line 1's move again. The two
+// lines then come from depth 21, the last iteration both finished; with no repeat each keeps its last exact line
+const multipv = [
+  'info depth 20 seldepth 31 multipv 1 score cp -6 nodes 1404887 nps 1371959 hashfull 25 time 1024 pv e7f5 d6c5 g7g6 a1f1 h7h5 h3f3 g8g7 e3e4 d5e4 d3e4 h5h4 f3f4 e8h8 f1f2 a8c8 e4b7 d8c7 b7a6 c8a8 a6b5 a8a2 b5e2 a2a1 f2f1 a1f1 f4f1 c7b7',
+  'info depth 20 seldepth 32 multipv 2 score cp -7 nodes 1404887 nps 1371959 hashfull 25 time 1024 pv g7g6 d6e7 d8e7 h3f3 e8f8 f3f6 a8c8 d3d2 e7c7 a1f1 c7c2 d2f2',
+  'info depth 21 seldepth 33 multipv 1 score cp -2 nodes 1735936 nps 1384318 hashfull 32 time 1254 pv g7g6 d6e7 e8e7 h3f3 e7c7 f3f6 a8c8 a1f1 d8e8 d3a3 c7c1 a3a6 c1f1 f6f1 c8a8 a6d6 a8a2 d6b4 h7h5',
+  'info depth 21 seldepth 30 multipv 2 score cp -5 nodes 1735936 nps 1384318 hashfull 32 time 1254 pv e7f5 d6c5 g7g6 a1f1 h7h5 h3f3 g8g7 f3f4 e8h8 h2h3 h5h4 f4g4 h8h5 f1f4 d8a5 e3e4 a5e1 g1h2',
+  'info depth 22 seldepth 33 multipv 1 score cp 0 nodes 2000196 nps 1396784 hashfull 40 time 1432 pv e7f5 d6c5 g7g6 a1f1 h7h5 h3f3 g8g7 f3f4 e8h8 h2h3 h5h4 e3e4 d5e4 d3e4 a6a5 e4b7 a8b8 b7a7 b8a8',
+  'info depth 22 seldepth 27 multipv 2 score cp -4 upperbound nodes 2000196 nps 1396784 hashfull 40 time 1432 pv g7g6 d6e7',
+];
+assert.deepEqual(pickInfos([...multipv, 'bestmove e7f5 ponder d6c5']), multipv.slice(2, 4));
+assert.deepEqual(pickInfos(multipv.slice(0, 4)), multipv.slice(2, 4));
+assert.deepEqual(pickInfos([multipv[0], multipv[1], multipv[5]]), multipv.slice(0, 2));
+
 // deeper read: a claim survives only if every check holds; the survivors go in after the pawn plan, in words
 const cSheet = {
   fen: start, side_to_move: 'White', pawn_plan_only_in_better_line: null, latest_sf_gap: 0.5,

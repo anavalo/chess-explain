@@ -228,16 +228,25 @@ export async function search(sf: UciLink, pos: Position, nodes: number, { moves,
 const INFO = /^info .* score (cp|mate) (-?\d+)( lowerbound| upperbound)?.*? pv (.*)$/;
 
 /** The info lines search() reads, one per MultiPV line: the last exact one, else the last bound. A bound comes from
-    an unfinished iteration (score not exact, pv cut short), so an exact line always wins over it. */
+    an unfinished iteration (score not exact, pv cut short), so an exact line always wins over it.
+    Those lines can name one move twice: when the search stops inside an iteration in which two moves have just swapped
+    places, line 1 is exact at the new depth and line 2 falls back to the depth before, where it held line 1's move.
+    Then every line comes from the last iteration that finished instead: the last lines printed together (multipv 1
+    starts them), all exact and at one depth. */
 export function pickInfos(lines: string[]): string[] {
-  const keep: string[] = [];
+  const keep: string[] = [], printed: string[][] = [];
   for (const l of lines) {
     const m = l.match(INFO);
     if (!m) continue;
     const k = Number(l.match(/ multipv (\d+)/)?.[1] ?? 1) - 1;
     if (!m[3] || !keep[k] || keep[k].match(INFO)![3]) keep[k] = l;
+    if (k === 0) printed.push([]);
+    printed.at(-1)?.push(l);
   }
-  return keep;
+  const moves = keep.map(l => l.match(INFO)![4].trim().split(' ')[0]);
+  if (new Set(moves).size === moves.length) return keep;
+  const depth = (l: string) => l.match(/ depth (\d+)/)?.[1];
+  return printed.findLast(p => p.length === keep.length && p.every(l => !l.match(INFO)![3] && depth(l) === depth(p[0]))) ?? keep;
 }
 
 // ---- board helpers ----
