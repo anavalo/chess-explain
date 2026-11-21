@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, pawnPushes, pickInfos, pins, planFacts, positionBefore, sanToUci, sf15Terms, trapped,
+  DECLINED, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, positionBefore, sanToUci, sf15Terms, trapped,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -98,6 +98,19 @@ assert.deepEqual(pawnPushes(pos(e4fen), sanToUci(e4fen, ['Nd2', 'Nb6', 'Bb5+', '
 // white bishop on a7: attacked by the rook, b6 is covered by the c7 pawn, b8 by the rook
 assert.deepEqual(trapped(pos('r3k3/B1p5/1p6/8/8/8/8/4K3 w - - 0 1')), [parseSquare('a7')]);
 assert.deepEqual(trapped(pos('r3k3/B7/1p6/8/8/8/8/4K3 w - - 0 1')), []); // Bxb6 escapes
+// a check traps nothing: after Nc7+ the rook on a8 has its squares once the king is out of check; the bishop on a7 above
+// stays trapped with the king in check too; after Re8# the game is over
+assert.deepEqual(trapped(pos('r3k3/2N5/8/8/8/8/8/4K3 b - - 1 1')), []);
+assert.deepEqual(trapped(pos('r3k3/B1p5/1p6/8/1b6/8/8/4K3 w - - 0 1')), [parseSquare('a7')]);
+assert.deepEqual(trapped(pos('4R1k1/5ppp/8/8/8/2n5/5PPP/2R3K1 b - - 1 1')), []);
+// the opponent's threat: the engine's reply to a pass (stubbed) is only the opponent's defence when you have a forced
+// mate (Re8#; ...g5 makes luft) or your best move is a capture or a check (Nxc7+; ...O-O-O leaves the fork). With a
+// quiet best move the same reply is the threat, as before
+const passReply = (line: string): UciLink => ({ until: async () => [`info depth 20 multipv 1 ${line}`, `bestmove ${line.split(' pv ')[1].split(' ')[0]}`] });
+assert.deepEqual(await opponentThreat(passReply('score cp -1 pv g7g5'), pos('6k1/5ppp/8/8/8/8/r4PPP/4R1K1 w - - 0 1'), 1, { mate: 1 }, 50, 'e1e8'), [null, null]);
+const forkFen = 'r3k2r/ppp2ppp/8/1N6/8/8/PPP2PPP/R3K2R w KQkq - 0 1';
+assert.deepEqual(await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, 'b5c7'), [null, null]);
+assert.equal((await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, 'e1g1'))[0], 'e8c8');
 
 // bishop on g2 pins the c6 pawn to the queen on b7; with queen and pawn swapped it is a skewer, not a pin
 assert.deepEqual(pins(pos('k7/1q6/2p5/8/8/8/6B1/K7 w - - 0 1'), 'black'),
@@ -126,6 +139,10 @@ assert.deepEqual(labels('6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1', 'h2h3'), []); // luf
 // the e6 pawn is pinned to the e8 king by the e1 rook: it cannot take on d5, so the bishop is not there to win
 assert.equal(positionBefore(Chess.fromSetup(parseFen('1r2k3/3b1p1p/3qpP2/p2B1Pr1/1p1Q2p1/8/PPP4P/1K1RR3 b - - 2 23').unwrap()).unwrap())
   .opponent_pieces_you_can_win?.some(p => p.startsWith('bishop on d5')) ?? false, false);
+// a piece is to win only when the exchange wins material: Nxe5 dxe5 Rxe5 gives a knight for two pawns; with a knight on
+// c6 defending instead, Nxe5 Nxe5 Rxe5 wins a pawn
+assert.equal(positionBefore(pos('4k3/8/3p4/4p3/8/5N2/8/4RK2 w - - 0 1')).opponent_pieces_you_can_win, null);
+assert.deepEqual(positionBefore(pos('4k3/8/2n5/4p3/8/5N2/8/4RK2 w - - 0 1')).opponent_pieces_you_can_win, ['pawn on e5 attacked by knight on f3']);
 assert.deepEqual(labels('4k3/1p6/8/8/8/8/8/R3K3 w - - 0 1', 'a1a7'), ['rook on 7th rank']);
 // c4 can no longer reach d4, and nothing on the e-file can take d5 again: both squares become outposts
 assert.deepEqual(labels('4k3/8/8/4p3/8/8/2P5/4K3 w - - 0 1', 'c2c4'), ['pawn gains space', 'your outpost square d5', "opp's outpost square d4"]);

@@ -544,23 +544,43 @@ async function failedRecapture(sf: UciLink, b: Position, sq: Square, score: Scor
 }
 
 /** `color`'s pieces that attack `sq` and may take there: one pinned to its king takes only along the pin line.
+    `occ` is the occupied squares, smaller in the middle of an exchange (see exchange).
     ponytail: a king in check is not considered (its pieces may still be counted). */
-function takers(pos: Position, color: Color, sq: Square): Square[] {
+function takers(pos: Position, color: Color, sq: Square, occ = pos.board.occupied): Square[] {
   const b = pos.board, king = b.kingOf(color);
-  const atk = [...attackers(pos, color, sq)];
+  const atk = [...pos.kingAttackers(sq, color, occ).intersect(occ)];
   if (king === undefined) return atk;
-  const checkers = pos.kingAttackers(king, opposite(color), b.occupied);
+  const checkers = pos.kingAttackers(king, opposite(color), occ).intersect(occ);
   return atk.filter(a => a === king
-    || [...pos.kingAttackers(king, opposite(color), b.occupied.without(a)).diff(checkers)].every(pinner => ray(king, pinner).has(sq)));
+    || [...pos.kingAttackers(king, opposite(color), occ.without(a)).intersect(occ).diff(checkers)].every(pinner => ray(king, pinner).has(sq)));
 }
 
-/** The piece on `sq` is attacked by a cheaper piece, or attacked more times than defended (pinned pieces counted only
-    where they may take). */
+/** What the side that does not own the piece on `sq` nets, in pawns, by taking it: the captures on `sq` are played out
+    cheapest taker first, and either side stops once going on would lose (a static exchange evaluation). A king takes
+    only a piece nothing defends any more.
+    ponytail: a capture that promotes counts as a pawn, and other tactics (a check, a piece that must guard elsewhere)
+    are not seen. */
+function exchange(pos: Position, sq: Square): number {
+  const gains: number[] = [];
+  let occ = pos.board.occupied, side = opposite(pos.board.getColor(sq)!), onSquare = VALUE[pos.board.getRole(sq)!];
+  for (;;) {
+    const atk = takers(pos, side, sq, occ);
+    if (!atk.length) break;
+    const a = atk.reduce((x, y) => (VALUE[pos.board.getRole(y)!] < VALUE[pos.board.getRole(x)!] ? y : x));
+    if (pos.board.getRole(a) === 'king' && takers(pos, opposite(side), sq, occ.without(a)).length) break;
+    gains.push(onSquare);
+    onSquare = VALUE[pos.board.getRole(a)!];
+    occ = occ.without(a);
+    side = opposite(side);
+  }
+  // each capture is worth its victim less what the other side then nets, or the victim alone if the other side stops
+  for (let i = gains.length - 1; i > 0; i--) gains[i - 1] -= Math.max(0, gains[i]);
+  return gains[0] ?? 0;
+}
+
+/** Taking the piece on `sq` wins material (see exchange): pinned pieces take only where they may. */
 function inDanger(pos: Position, sq: Square): boolean {
-  const p = pos.board.get(sq)!, atk = takers(pos, opposite(p.color), sq);
-  if (!atk.length) return false;
-  return Math.min(...atk.map(a => VALUE[pos.board.getRole(a)!])) < VALUE[p.role]
-    || atk.length > takers(pos, p.color, sq).length;
+  return exchange(pos, sq) > 0;
 }
 
 /** `owner`'s pieces that are in danger, with their cheapest attacker. */
@@ -576,16 +596,19 @@ function loosePieces(pos: Position, owner: Color): string[] {
   return out;
 }
 
-/** Side-to-move pieces that are in danger and have no safe square to go to.
+/** Side-to-move pieces that are in danger and have no safe square to go to. A check does not trap a piece: its squares
+    are counted as if the king were not in check (pins still hold), and once the game is over nothing is trapped.
     ponytail: only counts escapes; blocking or adding a defender is not considered. */
 export function trapped(pos: Position): Square[] {
   const out: Square[] = [];
+  if (pos.isEnd()) return out;
   const pieces = pos.board[pos.turn].diff(pos.board.pawn).diff(pos.board.king);
+  const unchecked = { ...pos.ctx(), checkers: SquareSet.empty() };
   for (const sq of pieces) {
     if (!inDanger(pos, sq)) continue;
     const value = VALUE[pos.board.getRole(sq)!];
     let escapes = false;
-    for (const to of pos.dests(sq)) {
+    for (const to of pos.dests(sq, unchecked)) {
       const victim = pos.board.getRole(to);
       if (victim && VALUE[victim] >= value) { escapes = true; break; } // can trade itself off
       if (!inDanger(play(pos, makeUci({ from: sq, to })), to)) { escapes = true; break; }
@@ -618,13 +641,22 @@ function passed(pos: Position): Chess | null {
 }
 
 /** The opponent's best move if you could pass (null move), when it would gain at least `min` centipawns.
-    `scoreNow` is the current eval from the side to move. Returns [threat UCI, facts, centipawns it gains] or [null, null]. */
-async function opponentThreat(sf: UciLink, pos: Position, nodes: number, scoreNow: Score, min = 100): Promise<[string, ThreatFacts, number] | [null, null]> {
+    `scoreNow` is the current eval from the side to move, and `best` its best move (UCI) when known. The gain is
+    measured from `scoreNow`, which holds your own tactic too, so a pass that only gives it up would make the opponent's
+    defence look like a threat. Hence: with a forced mate you face no threat (the mate meets them all), and when `best`
+    is a capture or a check, only a capture, a check or a move that forces mate counts as a threat.
+    Returns [threat UCI, facts, centipawns it gains] or [null, null].
+    ponytail: a quiet threat is missed while your best move is a capture or a check; measuring the gain from your best
+    quiet move's eval would catch it, at one more search. */
+export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, scoreNow: Score, min = 100, best?: string): Promise<[string, ThreatFacts, number] | [null, null]> {
   const p = !pos.isCheck() && passed(pos);
   if (!p) return [null, null];
+  // searched even when the answer is known, so the engine's hash history and with it the later lines stay the same
   const { score, pv } = (await search(sf, p, nodes))[0];
   const threatScore = flip(score); // back to your side
-  if (!pv.length || cpOf(scoreNow) - cpOf(threatScore) < min) return [null, null];
+  if (!pv.length || cpOf(scoreNow) - cpOf(threatScore) < min || ('mate' in scoreNow && scoreNow.mate > 0)) return [null, null];
+  const mates = 'mate' in threatScore && threatScore.mate < 0;
+  if (best && forcing(san(pos, best)) && !forcing(san(p, pv[0])) && !mates) return [null, null];
   return [pv[0], { move: san(p, pv[0]), eval_if_you_could_pass_and_opp_played_it: scoreStr(threatScore) }, cpOf(scoreNow) - cpOf(threatScore)];
 }
 
@@ -685,11 +717,11 @@ async function otherBest(sf: UciLink, pos: Position, not: string | undefined, no
     When the two moves are about equal the sheet stops at their scores, the only facts their answer needs. */
 async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: string | undefined, vs: string | null, nodes = NODES): Promise<FactSheet> {
   const pos = position(fen);
-  let [before, other] = await Promise.all([
-    search(sf, pos, nodes).then(r => r[0].score),
+  let [[{ score: before, pv: [best] }], other] = await Promise.all([
+    search(sf, pos, nodes),
     vs ?? otherBest(sf2, pos, played, nodes),
   ]);
-  const [threat, threatFacts] = await opponentThreat(sf, pos, nodes, before, QUIET_THREAT);
+  const [threat, threatFacts] = await opponentThreat(sf, pos, nodes, before, QUIET_THREAT, best);
   if (!played || !other) throw new Error('There is only one legal move here: nothing to compare.');
   // each move's own search comes first in its line, as it always has, so the about-equal check costs no extra search
   let [rp, ra] = await Promise.all(([[sf, played], [sf2, other]] satisfies [UciLink, string][]).map(([e, mv]) => search(e, pos, nodes, { moves: [mv] }).then(r => r[0])));
@@ -900,7 +932,7 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
   await Promise.all([sf, sf2].map(e => e.until(['ucinewgame', 'isready'], l => l === 'readyok')));
   // the top two moves on sf2, at the same time as the main search: both scores come from one search, so they compare
   const [[{ score, pv }], two] = await Promise.all([search(sf, pos, nodes), search(sf2, pos, nodes, { multipv: 2 })]);
-  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, score, QUIET_THREAT);
+  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, score, QUIET_THREAT, pv[0]);
   const { leaf, leafSans } = lineToLeaf(pos, pv);
   const terms = leaf ? (await sf15Terms(sf15, leaf, pos.turn)).terms : {};
   // on the two evals the panel shows side by side; at 0.3 (EQUAL_GAP) it fired on 43% of book positions
