@@ -103,19 +103,28 @@ const SHEETS = 20; // fact sheets a panel keeps (see sheetCache), oldest dropped
 const GAMES = 50, REASONS = 4; // games whose reasons are kept (see gameReasons), oldest dropped first, and moves per game
 
 /** The fair-play check: fail closed unless lichess confirms `user` is not in a game. Every request passes it before
-    anything else (see panelRequests), and so does each sheet built ahead (see sheetCache). */
+    anything else (see panelRequests), and so does each sheet built ahead (see sheetCache). The status API sets
+    "playing" only for a game with a clock, and only for 3 hours after it starts (lila's PlayingUsers), so the user's
+    games now playing are asked for too: they hold correspondence and unlimited games, and long ones. */
 async function checkNotPlaying(user: string | undefined) {
   if (!/^[A-Za-z0-9_-]{2,30}$/.test(user ?? '')) throw new Error('Log in to lichess so I can check you are not playing a game.');
+  const get = async (url: string, headers: Record<string, string> = {}) => {
+    try {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.text();
+    } catch (e) {
+      throw new Error(`Could not verify you are not in a game (${(e as Error).message}).`);
+    }
+  };
+  const name = encodeURIComponent(user!);
   let status: { id: string; playing?: boolean }[];
-  try {
-    const r = await fetch(`https://lichess.org/api/users/status?ids=${encodeURIComponent(user!)}`, { signal: AbortSignal.timeout(5000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    status = await r.json();
-  } catch (e) {
-    throw new Error(`Could not verify you are not in a game (${(e as Error).message}).`);
+  try { status = JSON.parse(await get(`https://lichess.org/api/users/status?ids=${name}`)); } catch (e) {
+    throw (e as Error).message.startsWith('Could not') ? e : new Error(`Could not verify you are not in a game (${(e as Error).message}).`);
   }
   if (!status.length) throw new Error(`Unknown lichess user ${user}.`);
-  if (status.some(s => s.playing)) throw new Error('You are playing a game on lichess. No engine help during games.');
+  const playing = await get(`https://lichess.org/api/games/user/${name}?finished=false&max=1&moves=false`, { accept: 'application/x-ndjson' });
+  if (status.some(s => s.playing) || playing.trim()) throw new Error('You are playing a game on lichess. No engine help during games.');
 }
 
 /** The fact sheets one panel has built, by `fen | move`, as promises, at most SHEETS: the requests' and the next
@@ -205,11 +214,13 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     about-equal verdict, where the panel offers Find plan for the position. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
 const explainRows = ({ played, alternative }: FactSheet) => [row('best', 'engine move', alternative), row('compared', 'compared', played)];
-// every line that starts at the explained position (prepares.follow_up_fails starts mid-line, so it is left out)
+// every line that starts at the explained position; prepares.follow_up_fails starts mid-line, after the at-once line's
+// first two moves, so it goes under that line as its "Why ... fails:" row (see linkMoves)
 // an about-equal sheet has no lines: nothing to link
 type Lined = ScoredMove & Partial<SheetLine>;
 const explainLines = ({ played, alternative, prepares }: { played: Lined; alternative: Lined; prepares?: Prepares | null }): string[] => [alternative, played]
-  .flatMap(l => [l.line_with_evals, l.if_opp_plays_the_threat_at_once]).concat(prepares?.line_if_played_at_once).filter((l): l is string => !!l);
+  .flatMap(l => [l.line_with_evals, l.if_opp_plays_the_threat_at_once])
+  .concat(prepares ? [prepares.line_if_played_at_once, prepares.follow_up_fails].filter(Boolean).join('\n') : undefined).filter((l): l is string => !!l);
 
 /** The Explain task. {fen, move, best} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
     compare against (SAN or UCI), best: lichess's top move (UCI, optional). The sheet comes from `sheet(engines, fen,

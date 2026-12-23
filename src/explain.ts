@@ -251,7 +251,15 @@ export function pickInfos(lines: string[]): string[] {
 
 // ---- board helpers ----
 
-export const position = (fen: string): Chess => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+/** The board for `fen`. Throws on a board chessops rejects, and on one Stockfish 19 refuses (it then never answers
+    again): more than 32 pieces, or a side with more pawns and promoted pieces than its 8 pawns could have made. */
+export const position = (fen: string): Chess => {
+  const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap(), b = pos.board;
+  const made = (c: Color) => b.pawn.intersect(b[c]).size() + Math.max(0, b.queen.intersect(b[c]).size() - 1)
+    + (['rook', 'bishop', 'knight'] as const).reduce((n, r) => n + Math.max(0, b[r].intersect(b[c]).size() - 2), 0);
+  if (b.occupied.size() > 32 || made('white') > 8 || made('black') > 8) throw new Error('too many pieces for the engine');
+  return pos;
+};
 const fenOf = (pos: Position) => makeFen(pos.toSetup());
 export const play = (pos: Position, uci: string): Position => { const p = pos.clone(); p.play(parseUci(uci)!); return p; };
 export const san = (pos: Position, uci: string) => makeSan(pos, parseUci(uci)!);
@@ -293,47 +301,77 @@ const pov = (s: Score, pos: Position, color: Color) => (pos.turn === color ? s :
 const cpOf = (s: Score): number => ('mate' in s ? (s.mate > 0 ? 10000 - s.mate : -10000 - s.mate) : s.cp);
 
 /** Play the first LEAF_PLIES of the engine line and stop at the last quiet position (no check, last move not
-    a capture), so the static eval is not taken in the middle of an exchange. Kept short: the first moves of a
-    line are the most reliable, and they are the ones the answer quotes. */
-export function lineToLeaf(pos: Position, pv: string[]): { leaf: Position | null; leafSans: string[] } {
+    a capture, and no recapture due: neither of the next two moves takes a piece that captured earlier in the line,
+    as 17...dxc5 takes back on c5 after 16.Bxc5 Ba6 17.d4), so the static eval is not taken in the middle of an
+    exchange. Kept short: the first moves of a line are the most reliable, and they are the ones the answer quotes.
+    `settled` false skips the recapture test: the leaf the material-won test reads (see winsMaterial). */
+export function lineToLeaf(pos: Position, pv: string[], settled = true): { leaf: Position | null; leafSans: string[] } {
   let b = pos, quiet: [Position, string[]] | null = null, calm: [Position, string[]] | null = null;
-  const sans: string[] = [];
-  for (const uci of pv.slice(0, LEAF_PLIES)) {
+  const sans: string[] = [], took = new Set<Square>(); // where a piece that captured in the line still stands
+  const due = (from: number) => {
+    const t = new Set(took);
+    for (const uci of pv.slice(from, from + 2)) {
+      const mv = normalMove(uci);
+      if (t.has(mv.to)) return true;
+      t.delete(mv.from);
+    }
+    return false;
+  };
+  for (const [i, uci] of pv.slice(0, LEAF_PLIES).entries()) {
     const mv = normalMove(uci);
     const noisy = isCapture(b, mv) || mv.promotion;
     sans.push(`${b.turn === 'white' || !sans.length ? moveNo(b) : ''}${san(b, uci)}`); // 25...Ng8 26.Qxg7+ Ke8
+    took.delete(mv.from);
+    if (isCapture(b, mv)) took.add(mv.to);
     b = play(b, uci);
     if (!b.isCheck()) {
       calm = [b, [...sans]]; // fallback when the whole line is noisy
-      if (!noisy) quiet = calm;
+      if (!noisy && !(settled && due(i + 1))) quiet = calm;
     }
   }
   const [leaf, leafSans] = quiet ?? calm ?? [null, []];
   return { leaf, leafSans };
 }
 
+const npmOf = (pos: Position) => { let npm = 0; for (const [, p] of pos.board) npm += NPM[p.role] ?? 0; return npm; };
+
 function phase(pos: Position): number {
-  let npm = 0;
-  for (const [, p] of pos.board) npm += NPM[p.role] ?? 0;
-  npm = Math.max(ENDGAME_LIMIT, Math.min(npm, MIDGAME_LIMIT));
+  const npm = Math.max(ENDGAME_LIMIT, Math.min(npmOf(pos), MIDGAME_LIMIT));
   return Math.floor((npm - ENDGAME_LIMIT) * 128 / (MIDGAME_LIMIT - ENDGAME_LIMIT));
 }
 
+// SF 15's lazy evaluation (src/evaluate.cpp): once Material + Imbalance + Pawns pass LAZY1 + npm/32, it skips every term
+// below; once those and the piece terms pass LAZY2 + npm/32, Threats and Space. Its table shows a skipped term as 0.
+const LAZY1 = 3631, LAZY2 = 2084, PAWN_EG = 208; // internal units; the table prints them divided by PAWN_EG
+const PIECE_TERMS = ['Knights', 'Bishops', 'Rooks', 'Queens', 'Mobility', 'King safety', 'Passed'], LATE_TERMS = ['Threats', 'Space'];
+
 /** Run SF 15 `eval` and return {terms: {term: value in pawns}, sides: {term: {yours, theirs}}} from `color`'s side, MG/EG
     blended by phase. sides holds the two-sided terms split by whose pieces score them: yours + theirs = the term, and
-    theirs > 0 means their side scores less (their king is less safe), not that yours scores more. */
+    theirs > 0 means their side scores less (their king is less safe), not that yours scores more. A term SF 15 did not
+    compute is left out, not read as 0: all of them in its specialized endgames (KQK, KPK, KBNK..., where an endgame
+    function gives the score and the whole table is 0), and those its lazy evaluation skipped. */
 export async function sf15Terms(sf15: UciLink, pos: Position, color: Color): Promise<Sf15Terms> {
   const lines = await sf15.until([`position fen ${fenOf(pos)}`, 'eval'], l => l.startsWith('Final evaluation'));
   const ph = phase(pos), sign = color === 'white' ? 1 : -1, terms: Sf15Terms['terms'] = {}, sides: Sf15Terms['sides'] = {};
   const blend = (mg: string, eg: string) => (Number(mg) * ph + Number(eg) * (128 - ph)) / 128 / SF15_SCALE;
+  const rows: Record<string, number[]> = {}; // term -> its numbers as printed: [White MG, EG, Black MG, EG,] Total MG, EG
   for (const l of lines) {
     const m = l.match(/^\|\s*([A-Za-z ]+?)\s*\|\s*(\S+)\s+(\S+)\s*\|\s*(\S+)\s+(\S+)\s*\|\s*(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*\|$/);
     if (!m) continue;
+    rows[m[1]] = m.slice(2, 8).filter(x => x !== '----').map(Number);
     terms[m[1]] = round2(sign * blend(m[6], m[7]));
     if (m[2] === '----') continue; // one-sided: Material, Imbalance, Winnable, Total
     const [w, b] = [blend(m[2], m[3]), blend(m[4], m[5])];
     sides[m[1]] = color === 'white' ? { yours: round2(w), theirs: round2(-b) } : { yours: round2(b), theirs: round2(-w) };
   }
+  const zero = (names: string[]) => names.every(n => rows[n]?.every(x => x === 0));
+  if (zero(Object.keys(rows))) return { terms: {}, sides: {} };
+  const sum = (names: string[]) => names.reduce((s, n) => s + (rows[n]?.at(-2) ?? 0) + (rows[n]?.at(-1) ?? 0), 0) * PAWN_EG;
+  const s1 = Math.abs(sum(['Material', 'Imbalance', 'Pawns'])), s2 = Math.abs(sum(['Material', 'Imbalance', 'Pawns', ...PIECE_TERMS]));
+  const slack = npmOf(pos) / 32;
+  const skipped = s1 > LAZY1 + slack && zero([...PIECE_TERMS, ...LATE_TERMS]) ? [...PIECE_TERMS, ...LATE_TERMS]
+    : s2 > LAZY2 + slack && zero(LATE_TERMS) ? LATE_TERMS : [];
+  for (const n of skipped) { delete terms[n]; delete sides[n]; }
   return { terms, sides };
 }
 
@@ -362,7 +400,8 @@ function threats(pos: Position, sq: Square, attackedBefore: SquareSet | Set<Squa
 }
 
 /** Pins against `color`: an enemy bishop, rook or queen attacks a `color` piece, and behind it stands the king,
-    or a more valuable piece the pinner could win (worth more than the pinner, or undefended).
+    or a more valuable piece the pinner could win (worth more than the pinner, or undefended, and the pinner may take
+    it: a pinner pinned to its own king off that line wins nothing).
     Returns [{pinner, pinned, behind}] (squares).
     ponytail: skewers (the more valuable piece in front) are not reported. */
 export function pins(pos: Position, color: Color): Pin[] {
@@ -375,7 +414,8 @@ export function pins(pos: Position, color: Color): Pin[] {
       const behind = attacks(slider, pinner, occ.without(pinned)).diff(seen).intersect(b[color]).first();
       if (behind === undefined) continue;
       const v = VALUE[b.getRole(behind)!];
-      if (v > VALUE[b.getRole(pinned)!] && (v > VALUE[slider.role] || attackers(pos, color, behind).isEmpty()))
+      if (v > VALUE[b.getRole(pinned)!] && (v > VALUE[slider.role] || attackers(pos, color, behind).isEmpty())
+        && (b.getRole(behind) === 'king' || takers(pos, opposite(color), behind, occ.without(pinned)).includes(pinner)))
         out.push({ pinner, pinned, behind });
     }
   }
@@ -405,9 +445,10 @@ export function pawnPushes(pos: Position, pv: string[], you: Color, maxPlies = 1
   return out;
 }
 
-/** The pushes with a point in line `a` that line `b` never plays, as text, or null. */
-function onlyIn(a: PawnPush[], b: PawnPush[]): string[] | null {
-  return orNull(a.filter(p => p.point && !b.some(q => q.move === p.move)).map(p => p.text));
+/** The pushes with a point in line `a` that line `b` never plays, as text, or null. `bFirst` is line `b`'s first move
+    (SAN), which pawnPushes leaves out: a push it makes is one line `b` plays too. */
+function onlyIn(a: PawnPush[], b: PawnPush[], bFirst: string): string[] | null {
+  return orNull(a.filter(p => p.point && p.move !== bFirst && !b.some(q => q.move === p.move)).map(p => p.text));
 }
 
 /** Bishops (other than the mover) whose reach changes by 3+ squares when move `uci` from `b` to `next` moves or takes a
@@ -438,10 +479,11 @@ export function moveLabels(b: Position, next: Position, uci: string, you: Color)
     const file = rookFile(next.board, mv.to, b.turn);
     if (file) labels.push(word(file, 'move'));
   }
-  // the 7th only counts with enemy pawns to attack there or the enemy king held on its back rank
+  // the 7th only counts with enemy pawns the rook attacks there (no piece in between) or the enemy king held on its back rank
   const seventh = b.turn === 'white' ? 6 : 1;
   if (role === 'rook' && squareRank(mv.to) === seventh && squareRank(mv.from) !== seventh
-    && (next.board.pawn.intersect(next.board[them]).intersects(SquareSet.fromRank(seventh))
+    && (attacks(next.board.get(mv.to)!, mv.to, next.board.occupied).intersect(SquareSet.fromRank(seventh))
+      .intersects(next.board.pawn.intersect(next.board[them]))
       || squareRank(next.board.kingOf(them)!) === (b.turn === 'white' ? 7 : 0)))
     labels.push('rook on 7th rank');
   if (hasBishopPair(b.board, them) && !hasBishopPair(next.board, them)) labels.push(`${owner(them, you)} ${word({ kind: 'bishopPair' }, 'move')}`);
@@ -527,20 +569,22 @@ async function lineWithEvals(sf: UciLink, pos: Position, pv: string[], nodes: nu
   return [out.join(' '), ...why].join('\n');
 }
 
-/** The line didn't take back on `sq`: if the cheapest recapture loses at least a pawn more than the line's `score`
-    (side to move's view), returns it with the engine's best reply line (UCI), so a defended piece is not called undefended. */
+/** The line didn't take back on `sq`: if every recapture loses at least a pawn more than the line's `score` (side to
+    move's view), returns the cheapest (ties by square) with the engine's best reply line (UCI), so a defended piece is
+    not called undefended. They are searched cheapest first, and the first that holds ends it. */
 async function failedRecapture(sf: UciLink, b: Position, sq: Square, score: Score, nodes: number): Promise<string[] | null> {
-  let from: Square | undefined;
-  for (const s of b.board[b.turn])
-    if (b.dests(s).has(sq) && (from === undefined || VALUE[b.board.getRole(s)!] < VALUE[b.board.getRole(from)!])) from = s;
-  if (from === undefined) return null;
-  const promotes = b.board.getRole(from) === 'pawn' && (squareRank(sq) === 0 || squareRank(sq) === 7);
-  const rec = makeUci({ from, to: sq, promotion: promotes ? 'queen' : undefined });
-  const after = play(b, rec);
-  if (after.isEnd()) return null;
-  const r = (await search(sf, after, nodes))[0];
-  if (cpOf(flip(r.score)) > cpOf(score) - 100) return null; // about as good: the line just preferred another move first
-  return [rec, ...r.pv];
+  const value = (s: Square) => VALUE[b.board.getRole(s)!];
+  let first: string[] | null = null;
+  for (const from of [...b.board[b.turn]].filter(s => b.dests(s).has(sq)).sort((x, y) => value(x) - value(y))) {
+    const promotes = b.board.getRole(from) === 'pawn' && (squareRank(sq) === 0 || squareRank(sq) === 7);
+    const rec = makeUci({ from, to: sq, promotion: promotes ? 'queen' : undefined });
+    const after = play(b, rec);
+    if (after.isEnd()) return null;
+    const r = (await search(sf, after, nodes))[0];
+    if (cpOf(flip(r.score)) > cpOf(score) - 100) return null; // about as good: the line just preferred another move first
+    first ??= [rec, ...r.pv];
+  }
+  return first;
 }
 
 /** `color`'s pieces that attack `sq` and may take there: one pinned to its king takes only along the pin line.
@@ -556,26 +600,30 @@ function takers(pos: Position, color: Color, sq: Square, occ = pos.board.occupie
 }
 
 /** What the side that does not own the piece on `sq` nets, in pawns, by taking it: the captures on `sq` are played out
-    cheapest taker first, and either side stops once going on would lose (a static exchange evaluation). A king takes
-    only a piece nothing defends any more.
+    with each side taking with whichever piece nets it most, and either side stops once going on would lose (a static
+    exchange evaluation that tries every taker, so a cheap recapture that opens a line is not forced where the king
+    takes back safely). A king takes only a piece nothing attacks any more, a pinned piece included: the king may not
+    step into its line.
     ponytail: a capture that promotes counts as a pawn, and other tactics (a check, a piece that must guard elsewhere)
     are not seen. */
 function exchange(pos: Position, sq: Square): number {
-  const gains: number[] = [];
-  let occ = pos.board.occupied, side = opposite(pos.board.getColor(sq)!), onSquare = VALUE[pos.board.getRole(sq)!];
-  for (;;) {
-    const atk = takers(pos, side, sq, occ);
-    if (!atk.length) break;
-    const a = atk.reduce((x, y) => (VALUE[pos.board.getRole(y)!] < VALUE[pos.board.getRole(x)!] ? y : x));
-    if (pos.board.getRole(a) === 'king' && takers(pos, opposite(side), sq, occ.without(a)).length) break;
-    gains.push(onSquare);
-    onSquare = VALUE[pos.board.getRole(a)!];
-    occ = occ.without(a);
-    side = opposite(side);
-  }
-  // each capture is worth its victim less what the other side then nets, or the victim alone if the other side stops
-  for (let i = gains.length - 1; i > 0; i--) gains[i - 1] -= Math.max(0, gains[i]);
-  return gains[0] ?? 0;
+  const seen = new Map<string, number | undefined>();
+  // the most `side` nets by taking on `sq`, where `occ` is still on the board and the piece there is worth `onSquare`;
+  // undefined when it cannot take
+  const best = (side: Color, occ: SquareSet, onSquare: number): number | undefined => {
+    const key = `${side} ${occ.lo} ${occ.hi} ${onSquare}`;
+    if (seen.has(key)) return seen.get(key);
+    let out: number | undefined;
+    for (const a of takers(pos, side, sq, occ)) {
+      const rest = occ.without(a);
+      if (pos.board.getRole(a) === 'king' && pos.kingAttackers(sq, opposite(side), rest).intersects(rest)) continue;
+      const v = onSquare - Math.max(0, best(opposite(side), rest, VALUE[pos.board.getRole(a)!]) ?? 0);
+      out = out === undefined ? v : Math.max(out, v);
+    }
+    seen.set(key, out);
+    return out;
+  };
+  return best(opposite(pos.board.getColor(sq)!), pos.board.occupied, VALUE[pos.board.getRole(sq)!]) ?? 0;
 }
 
 /** Taking the piece on `sq` wins material (see exchange): pinned pieces take only where they may. */
@@ -640,15 +688,25 @@ function passed(pos: Position): Chess | null {
   return p.isErr ? null : p.value;
 }
 
+/** The line `pv` from `pos` wins at least a pawn's worth of material by its quiet end. That end does not wait for a
+    recapture due (see lineToLeaf): a forcing run that wins a piece past the first plies (Qe4+ Re3 Rxc5 Rxe4 Rxc1+ Kd2,
+    then Rxf2+ and Bxe4) has no settled position there, and it still wins. */
+const winsMaterial = (pos: Position, pv: string[]) => {
+  const { leaf } = lineToLeaf(pos, pv, false);
+  return !!leaf && material(leaf, pos.turn) - material(pos, pos.turn) >= 1;
+};
+
 /** The opponent's best move if you could pass (null move), when it would gain at least `min` centipawns.
-    `scoreNow` is the current eval from the side to move, and `best` its best move (UCI) when known. The gain is
+    `scoreNow` is the current eval from the side to move, and `best` its best line (UCI) when known. The gain is
     measured from `scoreNow`, which holds your own tactic too, so a pass that only gives it up would make the opponent's
-    defence look like a threat. Hence: with a forced mate you face no threat (the mate meets them all), and when `best`
-    is a capture or a check, only a capture, a check or a move that forces mate counts as a threat.
+    defence look like a threat. Hence: with a forced mate you face no threat (the mate meets them all), and when your
+    best move is a tactic (a capture or a check, or a quiet move whose line wins material: a trap, a pin that wins a
+    piece, a promotion), only a capture, a check or a move that forces mate counts as a threat.
     Returns [threat UCI, facts, centipawns it gains] or [null, null].
-    ponytail: a quiet threat is missed while your best move is a capture or a check; measuring the gain from your best
-    quiet move's eval would catch it, at one more search. */
-export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, scoreNow: Score, min = 100, best?: string): Promise<[string, ThreatFacts, number] | [null, null]> {
+    ponytail: a quiet threat is missed while your best move is a tactic; measuring the gain from your best quiet move's
+    eval would catch it, at one more search. A capture that only rescues the piece your tactic aims at (a desperado,
+    the forking piece traded off) still counts as a threat. */
+export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, scoreNow: Score, min = 100, best?: string[]): Promise<[string, ThreatFacts, number] | [null, null]> {
   const p = !pos.isCheck() && passed(pos);
   if (!p) return [null, null];
   // searched even when the answer is known, so the engine's hash history and with it the later lines stay the same
@@ -656,16 +714,26 @@ export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, 
   const threatScore = flip(score); // back to your side
   if (!pv.length || cpOf(scoreNow) - cpOf(threatScore) < min || ('mate' in scoreNow && scoreNow.mate > 0)) return [null, null];
   const mates = 'mate' in threatScore && threatScore.mate < 0;
-  if (best && forcing(san(pos, best)) && !forcing(san(p, pv[0])) && !mates) return [null, null];
+  const tactic = !!best?.length && (forcing(san(pos, best[0])) || winsMaterial(pos, best));
+  if (tactic && !forcing(san(p, pv[0])) && !mates) return [null, null];
   return [pv[0], { move: san(p, pv[0]), eval_if_you_could_pass_and_opp_played_it: scoreStr(threatScore) }, cpOf(scoreNow) - cpOf(threatScore)];
 }
 
-/** Your move, then the opponent plays the threat at once, then the engine's best play: does your move stop it? */
+/** Your move, then the opponent plays the threat at once, then the engine's best play: does your move stop it? The
+    threat is the same move only while it still takes, checks or mates as it did: one that now lands on an emptied
+    square is a different move, so the note says the threat is gone instead of playing it, and the engine's best play
+    after your move follows it (an illegal threat move gets the same), so the line still shows how your move meets it. */
 async function answerToThreat(sf: UciLink, pos: Position, move: string, threat: string, nodes: number): Promise<string> {
   const b = play(pos, move);
-  if (!b.isLegal(parseUci(threat)!)) return 'the threat move is no longer legal after your move';
-  const { pv } = (await search(sf, play(b, threat), nodes))[0];
-  return lineWithEvals(sf, pos, [move, threat, ...pv], nodes, 6);
+  const was = san(passed(pos)!, threat), now = b.isLegal(parseUci(threat)!) && san(b, threat);
+  const lost = now && ([[/x/, 'take anything'], [/[+#]/, 'give check'], [/#/, 'mate']] as const).find(([re]) => re.test(was) && !re.test(now));
+  if (now && !lost) {
+    const { pv } = (await search(sf, play(b, threat), nodes))[0];
+    return lineWithEvals(sf, pos, [move, threat, ...pv], nodes, 6);
+  }
+  const note = lost ? `the threat is gone after your move: ${now} would no longer ${lost[1]}` : 'the threat move is no longer legal after your move';
+  const { pv } = (await search(sf, b, nodes))[0];
+  return `${note}. Best play: ${await lineWithEvals(sf, pos, [move, ...pv], nodes, 6)}`;
 }
 
 /** The capture or check that your move `mv` sets up (what you would play next if the opponent passed), when playing
@@ -683,9 +751,10 @@ async function prepares(sf: UciLink, pos: Position, mv: string, played: string, 
     line_if_played_at_once: await lineWithEvals(sf, pos, pv, nodes, 7, pos.turn, true),
     follow_up_fails: null, better_move_guards: null,
   };
-  let problem = pv[1];
-  const now = pv[1] && play(play(pos, tactic), pv[1]); // the at-once line after the opponent's reply
-  const ready = play(passed(b)!, tactic); // the same, but with `mv` played first
+  // the problem move, the position it is played in at once, and the same with `mv` played first
+  let problem = pv[1], atOnce: Position = play(pos, tactic), withMv: Position = play(passed(b)!, tactic);
+  const now = pv[1] && play(atOnce, pv[1]); // the at-once line after the opponent's reply
+  const ready = withMv;
   if (now && !now.isEnd() && ready.isLegal(parseUci(pv[1])!)) {
     const next = (await search(sf, play(ready, pv[1]), nodes))[0].pv[0];
     if (next && next !== pv[2] && now.isLegal(parseUci(next)!) && forcing(san(now, next))) {
@@ -693,14 +762,18 @@ async function prepares(sf: UciLink, pos: Position, mv: string, played: string, 
       if (r.pv.length && cpOf(flip(r.score)) <= cpOf(score) - 100) {
         out.follow_up_fails = `Why ${moveNo(now)}${san(now, next)} fails: `
           + await lineWithEvals(sf, now, [next, ...r.pv], nodes, 5, pos.turn, true);
-        problem = r.pv[0];
+        [problem, atOnce, withMv] = [r.pv[0], play(now, next), play(play(ready, pv[1]), next)];
       }
     }
   }
-  // the piece `mv` moved covers the square the problem move lands on (Rf1 guards f2 against Qxf2+)
-  const to = normalMove(mv).to;
-  if (problem && attacks(b.board.get(to)!, to, b.board.occupied).has(normalMove(problem).to))
-    out.better_move_guards = makeSquare(normalMove(problem).to);
+  // the piece `mv` moved covers the square the problem move lands on (Rf1 guards f2 against Qxf2+), where with `mv`
+  // played first the problem move is still there to make: legal, and still taking something when it took at once (not
+  // the square the piece left, nor a line it only blocks)
+  const to = normalMove(mv).to, pm = problem && normalMove(problem), piece = b.board.get(to)!;
+  const guard = withMv.board.get(to);
+  if (pm && withMv.isLegal(pm) && (!isCapture(atOnce, pm) || isCapture(withMv, pm))
+    && guard?.role === piece.role && guard.color === piece.color && attacks(piece, to, withMv.board.occupied).has(pm.to))
+    out.better_move_guards = makeSquare(pm.to);
   return out;
 }
 
@@ -717,7 +790,7 @@ async function otherBest(sf: UciLink, pos: Position, not: string | undefined, no
     When the two moves are about equal the sheet stops at their scores, the only facts their answer needs. */
 async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: string | undefined, vs: string | null, nodes = NODES): Promise<FactSheet> {
   const pos = position(fen);
-  let [[{ score: before, pv: [best] }], other] = await Promise.all([
+  let [[{ score: before, pv: best }], other] = await Promise.all([
     search(sf, pos, nodes),
     vs ?? otherBest(sf2, pos, played, nodes),
   ]);
@@ -777,8 +850,8 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     alternative: lines.alternative!,
     latest_sf_gap: gap,
     prepares: prep,
-    pawn_plan_only_in_better_line: onlyIn(pushes[other], pushes[played]),
-    after_each_line: leafDiff(leafOf(lines.alternative!), leafOf(lines.played!), pos.turn),
+    pawn_plan_only_in_better_line: onlyIn(pushes[other], pushes[played], san(pos, played)),
+    after_each_line: leafDiff(leafOf(lines.alternative!), leafOf(lines.played!), pos.turn, pos),
     sf15_term_diff_alternative_minus_played: Object.fromEntries(diff.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))),
     sf15_term_diff_by_side: bySide(diff, sides[other], sides[played]),
     sf15_total_gap: hasTerms ? round2((a.Total ?? 0) - (p.Total ?? 0)) : null,
@@ -909,18 +982,22 @@ function abortable(engines: Engines, signal: AbortSignal): Engines & { idle: () 
 }
 
 /** True when the two moves are too close to explain: the engines' lines differ for reasons too small, and a story
-    would only invent one. Such a sheet holds only the two moves' scores (older saved sheets hold everything). */
+    would only invent one. Such a sheet holds only the two moves' scores (older saved sheets hold everything). Two
+    mates of different length are never too close: the gap between them is only their length (mate in 1 against 2). */
+type Gapped = { latest_sf_gap: number; played: Pick<ScoredMove, 'latest_sf_eval'>; alternative: Pick<ScoredMove, 'latest_sf_eval'> };
 export function aboutEqual(facts: FactSheet): facts is AboutEqualSheet;
-export function aboutEqual(facts: { latest_sf_gap: number }): boolean;
-export function aboutEqual(facts: { latest_sf_gap: number }) { return Math.abs(facts.latest_sf_gap) < EQUAL_GAP; }
+export function aboutEqual(facts: Gapped): boolean;
+export function aboutEqual({ latest_sf_gap: gap, played, alternative }: Gapped) {
+  return Math.abs(gap) < EQUAL_GAP && (gap === 0 || !/mate/.test(played.latest_sf_eval + alternative.latest_sf_eval));
+}
 
 // ---- a plan for the side to move ----
 
-/** "tactical" when the engine line mates, wins at least a pawn's worth of material by its quiet end, or has to meet a
-    threat worth a pawn or more (`threatGain`, centipawns; a smaller one is a plan, such as a pawn push); else "positional". */
-function planKind(pos: Position, score: Score, leaf: Position | null, threatGain: number | undefined): PlanKind {
-  if ('mate' in score || (threatGain ?? 0) >= 100) return 'tactical';
-  return leaf && material(leaf, pos.turn) - material(pos, pos.turn) >= 1 ? 'tactical' : 'positional';
+/** "tactical" when the engine line `pv` mates, wins at least a pawn's worth of material (see winsMaterial), or has to
+    meet a threat worth a pawn or more (`threatGain`, centipawns; a smaller one is a plan, such as a pawn push); else
+    "positional". */
+function planKind(pos: Position, score: Score, pv: string[], threatGain: number | undefined): PlanKind {
+  return 'mate' in score || (threatGain ?? 0) >= 100 || winsMaterial(pos, pv) ? 'tactical' : 'positional';
 }
 
 /** The plan sheet for the side to move in `fen`: the engine's best move and its line with labels (on sf only; the
@@ -932,7 +1009,7 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
   await Promise.all([sf, sf2].map(e => e.until(['ucinewgame', 'isready'], l => l === 'readyok')));
   // the top two moves on sf2, at the same time as the main search: both scores come from one search, so they compare
   const [[{ score, pv }], two] = await Promise.all([search(sf, pos, nodes), search(sf2, pos, nodes, { multipv: 2 })]);
-  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, score, QUIET_THREAT, pv[0]);
+  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, score, QUIET_THREAT, pv);
   const { leaf, leafSans } = lineToLeaf(pos, pv);
   const terms = leaf ? (await sf15Terms(sf15, leaf, pos.turn)).terms : {};
   // on the two evals the panel shows side by side; at 0.3 (EQUAL_GAP) it fired on 43% of book positions
@@ -941,7 +1018,7 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
   return {
     fen,
     side_to_move: pos.turn === 'white' ? 'White' : 'Black',
-    plan_kind: planKind(pos, score, leaf, threatGain),
+    plan_kind: planKind(pos, score, pv, threatGain),
     position_before_move: positionBefore(pos),
     imbalances: imbalances(pos),
     opponent_threat: threat,

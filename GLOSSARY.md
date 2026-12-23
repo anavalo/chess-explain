@@ -29,7 +29,7 @@ One row of the kinds table in `src/features.ts`: how a feature of that kind is w
 _Avoid_: label type, tag type
 
 **Imbalance**:
-Silman's sense: a feature that already differs between the two sides in the position before any move.
+Silman's sense: a feature that already differs between the two sides in the position before any move. A feature both sides have is listed once under "both", as shared.
 _Avoid_: feature (when only the root position is meant)
 
 **Explainer**:

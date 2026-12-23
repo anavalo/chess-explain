@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, positionBefore, sanToUci, sf15Terms, trapped,
+  DECLINED, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -45,6 +45,9 @@ assert.deepEqual(links(linkMoves(md('1.Ra7 Kd8 2.Kd2+ wins.\n\n1...Kd8 and Kd2. 
     '1. you Ra7 (+9) 1... opp Kd8 (+9) 2. you Kd2 (+9)',
     '1. you Rb1 [x] (+9) 1... opp Kd8 (+9) 2. you Kd2 (+9)\nWhy 2.Kf2 fails: 2. you Kf2 (+9)',
   ])), ['1.Ra7: Ra7', 'Kd8: Ra7 Kd8', '2.Kd2+: Ra7 Kd8 Kd2', '1.Rb1: Rb1', 'Kd8: Rb1 Kd8', '2.Kf2: Rb1 Kd8 Kf2']);
+// a "Why" line that starts past its main line's end (prepares.follow_up_fails under the at-once line) goes on from it
+assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 Nc6', ['1. you e4 (+0.3) 1... opp e5 (+0.3)\nWhy 2.Nf3 fails: 2. you Nf3 (+0.1) 2... opp Nc6 (+0.1)'])),
+  ['1.e4: e4', 'e5: e4 e5', '2.Nf3: e4 e5 Nf3', 'Nc6: e4 e5 Nf3 Nc6']);
 // explainer prompt: the legend, then the rules with rule 15 and the two-move size words; the legend the judge sees holds no rules
 assert.ok(systemFor().startsWith(LEGEND) && systemFor().includes('Next time:'));
 assert.ok(systemFor().includes('"loses less"') && !systemFor().includes('more than that "winning"'));
@@ -107,16 +110,22 @@ assert.deepEqual(trapped(pos('4R1k1/5ppp/8/8/8/2n5/5PPP/2R3K1 b - - 1 1')), []);
 // mate (Re8#; ...g5 makes luft) or your best move is a capture or a check (Nxc7+; ...O-O-O leaves the fork). With a
 // quiet best move the same reply is the threat, as before
 const passReply = (line: string): UciLink => ({ until: async () => [`info depth 20 multipv 1 ${line}`, `bestmove ${line.split(' pv ')[1].split(' ')[0]}`] });
-assert.deepEqual(await opponentThreat(passReply('score cp -1 pv g7g5'), pos('6k1/5ppp/8/8/8/8/r4PPP/4R1K1 w - - 0 1'), 1, { mate: 1 }, 50, 'e1e8'), [null, null]);
+assert.deepEqual(await opponentThreat(passReply('score cp -1 pv g7g5'), pos('6k1/5ppp/8/8/8/8/r4PPP/4R1K1 w - - 0 1'), 1, { mate: 1 }, 50, ['e1e8']), [null, null]);
 const forkFen = 'r3k2r/ppp2ppp/8/1N6/8/8/PPP2PPP/R3K2R w KQkq - 0 1';
-assert.deepEqual(await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, 'b5c7'), [null, null]);
-assert.equal((await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, 'e1g1'))[0], 'e8c8');
+assert.deepEqual(await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, ['b5c7']), [null, null]);
+assert.equal((await opponentThreat(passReply('score cp -541 pv e8c8'), pos(forkFen), 1, { cp: 682 }, 50, ['e1g1']))[0], 'e8c8');
+// a quiet best move whose line wins material is a tactic too: b3 traps the a2 bishop, so ...Be6 is its escape, not a threat
+const trapFen = '6k1/5ppp/8/8/8/8/bPP2PPP/2K5 w - - 0 1';
+assert.deepEqual(await opponentThreat(passReply('score cp 152 pv a2e6'), pos(trapFen), 1, { cp: 339 }, 50, sanToUci(trapFen, ['b3', 'Kf8', 'Kb2', 'Ke7', 'Kxa2', 'Kd6'])), [null, null]);
+assert.equal((await opponentThreat(passReply('score cp 152 pv a2e6'), pos(trapFen), 1, { cp: 339 }, 50, ['h2h3']))[0], 'a2e6');
 
 // bishop on g2 pins the c6 pawn to the queen on b7; with queen and pawn swapped it is a skewer, not a pin
 assert.deepEqual(pins(pos('k7/1q6/2p5/8/8/8/6B1/K7 w - - 0 1'), 'black'),
   [{ pinner: parseSquare('g2'), pinned: parseSquare('c6'), behind: parseSquare('b7') }]);
 assert.deepEqual(pins(pos('k7/1p6/2q5/8/8/8/6B1/K7 w - - 0 1'), 'black'), []);
 assert.deepEqual(pins(pos('6k1/8/8/8/8/8/8/3r1RK1 w - - 0 1'), 'white'), []); // Rxd1 just takes the pinner
+// the g2 queen is pinned to its king by the g8 rook: it can never take the a8 rook behind the b7 pawn
+assert.equal(positionBefore(pos('r1b1k1r1/pp3p1p/4n3/5R2/2p5/8/5PQP/2BR2K1 b q - 0 31')).your_pinned_pieces, null);
 
 // structure: outposts, pawn weaknesses, move labels, notes at the end of a line
 assert.equal(isOutpost(pos('4k3/8/8/8/4P3/8/8/4K3 w - - 0 1').board, parseSquare('d5'), 'white'), true);
@@ -143,10 +152,14 @@ assert.equal(positionBefore(Chess.fromSetup(parseFen('1r2k3/3b1p1p/3qpP2/p2B1Pr1
 // c6 defending instead, Nxe5 Nxe5 Rxe5 wins a pawn
 assert.equal(positionBefore(pos('4k3/8/3p4/4p3/8/5N2/8/4RK2 w - - 0 1')).opponent_pieces_you_can_win, null);
 assert.deepEqual(positionBefore(pos('4k3/8/2n5/4p3/8/5N2/8/4RK2 w - - 0 1')).opponent_pieces_you_can_win, ['pawn on e5 attacked by knight on f3']);
+// ...Nxf2 Qxf2 opens the c5 bishop's line, but Kxf2 takes back safely; Kxb2 is illegal, the pinned e5 bishop still covers b2
+assert.deepEqual(positionBefore(pos('rnb1k2r/pp3ppp/4p3/qPbp4/3Qn3/P1N5/1BP1PPPP/R3KBNR w KQkq - 1 9')).your_pieces_in_danger, ['queen on d4 attacked by bishop on c5']);
+assert.deepEqual(positionBefore(pos('4k3/8/8/4b3/8/8/1n6/2K1R3 w - - 0 1')).opponent_pieces_you_can_win, ['bishop on e5 attacked by rook on e1']);
 assert.deepEqual(labels('4k3/1p6/8/8/8/8/8/R3K3 w - - 0 1', 'a1a7'), ['rook on 7th rank']);
 // c4 can no longer reach d4, and nothing on the e-file can take d5 again: both squares become outposts
 assert.deepEqual(labels('4k3/8/8/4p3/8/8/2P5/4K3 w - - 0 1', 'c2c4'), ['pawn gains space', 'your outpost square d5', "opp's outpost square d4"]);
 assert.deepEqual(labels('8/8/4k3/8/8/8/8/R3K3 w - - 0 1', 'a1a7'), []); // nothing to attack there
+assert.deepEqual(labels('8/2B2pkp/8/8/8/8/8/1R2K3 w - - 0 1', 'b1b7'), []); // its own bishop shuts it off f7 and h7
 // d2-d4 opens the c1 bishop's diagonal; a pawn move on the other wing does not
 assert.deepEqual(labels('4k3/8/8/8/8/8/3P3P/2B1K3 w - - 0 1', 'd2d4'), ['pawn gains space', 'frees your bishop on c1 (+5 squares)']);
 assert.deepEqual(labels('4k3/8/8/8/8/8/3P3P/2B1K3 w - - 0 1', 'h2h3'), []);
@@ -165,6 +178,12 @@ assert.deepEqual(leafDiff(pos('r4rk1/pp3ppp/8/3Np3/4P3/8/PPP2PPP/R4RK1 b - - 0 1
   only_after_played: null,
 });
 assert.equal(leafDiff(null, pos('8/8/8/8/4k3/4P3/5K2/8 b - - 1 1'), 'white'), null);
+// the same shield pawns after both lines (Kg1 against Kh2), the same bad bishop on another square, and a king that had
+// castled at the root and stepped to f8: no difference
+assert.deepEqual(leafDiff(pos('r4rk1/pp3ppp/8/8/8/7P/PP4PK/R4R2 b - - 0 1'), pos('r4rk1/pp3ppp/8/8/8/7P/PP4P1/R4RK1 b - - 0 1'), 'white')!.only_after_alternative, null);
+assert.deepEqual(leafDiff(pos('4k3/8/4p3/3pP3/3P4/8/8/2B1K3 w - - 0 1'), pos('4k3/8/4p3/3pP3/3P4/8/3B4/4K3 w - - 0 1'), 'white')!.only_after_played, null);
+const kingRoot = pos('r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 b - - 0 10');
+assert.deepEqual(leafDiff(pos('r2q1r2/pp2bpkp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 11'), pos('r2q1k1r/pp2bp1p/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 11'), 'black', kingRoot)!.only_after_played, null);
 
 // imbalances before any move: doubled rooks on the a-file are one label; both bishop pairs cancel out
 assert.deepEqual(imbalances(pos('4r3/R4pk1/2pq1rpp/1p1pn3/1P1Q4/2P1P1P1/4BP1P/R5K1 b - - 2 30')), {
@@ -173,6 +192,9 @@ assert.deepEqual(imbalances(pos('4r3/R4pk1/2pq1rpp/1p1pn3/1P1Q4/2P1P1P1/4BP1P/R5
   both: ["piece imbalance: your knight for opp's bishop"],
 });
 assert.deepEqual(imbalances(pos('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')), { yours: null, opponents: null, both: null });
+// a rook on the open d-file each is no one side's imbalance: it is listed as shared
+const dFile = imbalances(pos('3rr1k1/ppp2pbp/2q3p1/8/2P1P3/1P4P1/P1QN1PK1/2RR4 w - - 0 1'));
+assert.ok(dFile.both!.includes('both sides: rook on open d-file') && !JSON.stringify([dFile.yours, dFile.opponents]).includes('d-file'));
 // above, d3 is held by White's Be2 and Qd4 against one knight; in the King's Indian (user's report) Ne1, Be2 and Qd1
 // hold d3 against nothing: a knight sent there is taken, so it is no hole
 assert.deepEqual(holes(pos('r1bq1rk1/ppp1npbp/3p1np1/3Pp3/2P1P3/2N5/PP2BPPP/R1BQNRK1 b - - 0 1').board, 'black'), []);
@@ -212,6 +234,14 @@ const evalTable = ['|      Term    |    White    |    Black    |    Total    |',
 const fakeSf15: UciLink = { until: async () => evalTable };
 assert.deepEqual(await sf15Terms(fakeSf15, pos('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), 'white'), { terms: { Mobility: 0.58 }, sides: { Mobility: { yours: 0.49, theirs: -0.48 } } });
 assert.deepEqual(await sf15Terms(fakeSf15, pos('4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1'), 'black'), { terms: { Mobility: -1.15 }, sides: { Mobility: { yours: 0.69, theirs: -0.73 } } });
+// a table SF 15 did not fill: all 0 in a specialized endgame (KQK), and Threats and Space skipped by its lazy evaluation
+// (Material + Imbalance + Pawns + piece terms far past its threshold): those terms are left out, not read as 0
+const row = (t: string, ...n: number[]) => `| ${t} | ${n.length > 2 ? `${n[0].toFixed(2)} ${n[1].toFixed(2)} | ${n[2].toFixed(2)} ${n[3].toFixed(2)}` : '---- ---- | ---- ----'} | ${n.at(-2)!.toFixed(2)} ${n.at(-1)!.toFixed(2)} |`;
+const zeros = ['Material', 'Imbalance', 'Pawns'].map(t => row(t, 0, 0)).concat(['Knights', 'Mobility', 'Threats', 'Space'].map(t => row(t, 0, 0, 0, 0, 0, 0)), row('Total', 0, 0));
+assert.deepEqual(await sf15Terms({ until: async () => [...zeros, 'Final evaluation       +61.18 (white side)'] }, pos('6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1'), 'white'), { terms: {}, sides: {} });
+const lazy = [row('Material', 12, 12), row('Imbalance', 0, 0), row('Pawns', 0, 0), row('Mobility', 0.5, 0.5, 0.1, 0.1, 0.4, 0.4),
+  ...['Threats', 'Space'].map(t => row(t, 0, 0, 0, 0, 0, 0)), row('Total', 12.4, 12.4), 'Final evaluation       +7.00 (white side)'];
+assert.deepEqual(Object.keys((await sf15Terms({ until: async () => lazy }, pos('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), 'white')).terms), ['Material', 'Imbalance', 'Pawns', 'Mobility', 'Total']);
 
 // the leaf: the last quiet position in the first plies, before an exchange; a line that is all captures falls back to its end
 const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -220,6 +250,15 @@ const afterD5 = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2';
 assert.deepEqual(lineToLeaf(pos(afterD5), sanToUci(afterD5, ['exd5', 'Qxd5'])).leafSans, ['2.exd5', 'Qxd5']);
 const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 assert.deepEqual(lineToLeaf(pos(afterE4), sanToUci(afterE4, ['e5', 'Nf3', 'Nc6'])).leafSans, ['1...e5', '2.Nf3', 'Nc6']);
+// 16.Bxc5 Ba6 17.d4 leaves the c5 bishop to be taken back by 17...dxc5: no quiet position there, so the line's end serves
+const d24 = '2rqr1k1/pb3ppp/3p1n2/1pn1p3/2P1P3/B2P2P1/P1Q1NPBP/1R3RK1 b - - 0 15';
+assert.deepEqual(lineToLeaf(pos(d24), sanToUci(d24, ['bxc4', 'Bxc5', 'Ba6', 'd4', 'dxc5', 'dxe5'])).leafSans, ['15...bxc4', '16.Bxc5', 'Ba6', '17.d4', 'dxc5', '18.dxe5']);
+// boards Stockfish 19 refuses (33 pieces; 8 pawns and a second queen) are refused here; two bishops on one colour are fine
+for (const fen of ['rnbqkbnr/pppppppp/8/8/4N3/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', '4k3/8/8/8/8/8/PPPPPPPP/QQ2K3 w - - 0 1']) assert.throws(() => position(fen));
+assert.ok(position('4k3/8/8/8/8/B1B5/PPPPPPPP/4K3 w - - 0 1'));
+// mates of different length are never about equal; the same mate is
+const mates = (p: string, a: string, gap: number) => aboutEqual({ latest_sf_gap: gap, played: { latest_sf_eval: p }, alternative: { latest_sf_eval: a } });
+assert.deepEqual([mates('gets mated in 1', 'gets mated in 2', 0.01), mates('mates in 2', 'mates in 2', 0), mates('+0.10', '+0.30', 0.2)], [false, true, true]);
 
 // MultiPV lines: the real end of a 2M-node MultiPV 2 search (quiet-132 0fm0O2a2-19b). At depth 22 Nf5 and g6 swap and
 // the search stops with line 2 only a bound, so the last exact line 2 is depth 21's Nf5, line 1's move again. The two
@@ -685,7 +724,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
 // with the first legal moves, scored by the position and by the searches the engine ran since ucinewgame (as its hash
 // table would), so a command an aborted build sent after the next build's ucinewgame would change that build's sheet
 {
-  globalThis.fetch = async url => { const id = new URL(url as string).searchParams.get('ids'); return Response.json([{ id, playing: id === 'in_a_game' }]); };
+  globalThis.fetch = async url => { const id = new URL(url as string).searchParams.get('ids'); return id ? Response.json([{ id, playing: id === 'in_a_game' }]) : new Response(''); };
   const sent: string[] = [], searches = () => sent.filter(l => l.startsWith('go ')).length;
   let score: ((fen: string, move: string) => number) | null = null; // (fen, move) => centipawns, in place of the hashed scores
   const hash = (t: string) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
@@ -891,10 +930,14 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     let down = false, here: BoardPosition, said = 0, proposer = '[]';
     const next = () => `Reason ${++said}.`;
     let reply = next;
+    // lichess: the status API sets "playing" only for a clocked game under 3 hours old; a correspondence game shows only
+    // in the user's games now playing (one ndjson line). Each check asks both; only the status call is counted
     globalThis.fetch = async url => {
+      const u = new URL(url as string), id = u.searchParams.get('ids');
+      if (down) return new Response('', { status: 500 });
+      if (!id) return new Response(u.pathname === '/api/games/user/in_corr' && u.searchParams.get('finished') === 'false' ? '{"id":"abcdefgh","speed":"correspondence"}\n' : '');
       events.push('lichess');
-      const id = new URL(url as string).searchParams.get('ids');
-      return down ? new Response('', { status: 500 }) : Response.json(id === 'zz_no_such_user_zz' ? [] : [{ id, playing: id === 'in_a_game' }]);
+      return Response.json(id === 'zz_no_such_user_zz' ? [] : [{ id, playing: id === 'in_a_game' }]);
     };
     const board: PanelBoard = { tab: 1, read: async () => here, play: async () => {} };
     const llm: Llm = async (system, facts) => (system === PICKER ? '[]' : system === PROPOSER ? proposer : (events.push('llm'), written.push(facts as ExplainerSheet), reply()));
@@ -926,7 +969,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     // refused: no user, an unknown one, one in a game, or a lichess that does not answer. Nothing else is touched (no
     // storage, no engine, no LLM), for a saved answer, a new one and a plan alike
     for (const [user, why] of [[undefined, /Log in to lichess/], ['zz_no_such_user_zz', /Unknown lichess user/], ['in_a_game', /You are playing a game on lichess/],
-      ['fable6', /Could not verify you are not in a game \(HTTP 500\)/]] as const) {
+      ['in_corr', /You are playing a game on lichess/], ['fable6', /Could not verify you are not in a game \(HTTP 500\)/]] as const) {
       down = user === 'fable6';
       for (const ask of [() => explain({ ...base, user }), () => explain(at(1, { user })), () => (here = at(2, { user }), requests.plan(board, llm, { model: 'm1' }))]) {
         events.length = 0;
@@ -1142,6 +1185,10 @@ try {
   assert.match(r.facts.played.line_with_evals, /opp Bxf3 \[takes knight, material -3, your recapture 2\.gxf3 fails \(line below\)\]/);
   assert.match(r.facts.played.line_with_evals, /\nWhy 2\.gxf3 fails: 2\. you gxf3 \[takes bishop/);
   assert.match(linkMoves('2.gxf3', r.result.lines), /data-line="b4 Bxf3 gxf3"/);
+  // after d5 the threat move cannot be played: no threat line, so the note and then best play from the position, which a
+  // move link can play
+  assert.match(r.facts.alternative.if_opp_plays_the_threat_at_once!, /^the threat move is no longer legal after your move\. Best play: 1\. you d5 .* 1\.\.\. opp Bd7 /);
+  assert.match(linkMoves('1...Bd7', r.result.lines), /data-line="d5 Bd7"/);
   // Kramnik-Leko 2001: Qa1 prepares Bxd5, which fails at once to Qb6 hitting the queen on b2.
   // With depth on: the proposer, then the explainer with the concepts entry and the verified concepts after the pawn plan
   calls = [];

@@ -1,7 +1,7 @@
 // The features: structural facts about one side's pawns and pieces, the one table that words them as labels, and the
 // imbalances and leaf diffs built from them. Pure board code: no engine, no LLM.
 
-import { FILE_NAMES, SquareSet, attacks, makeSquare, opposite, pawnAttacks, squareFile, squareRank } from './chessops.ts';
+import { FILE_NAMES, SquareSet, attacks, makeSquare, opposite, parseSquare, pawnAttacks, squareFile, squareRank } from './chessops.ts';
 import type { Board, Color, FileName, Position, Role, Square, SquareName } from './chessops.ts';
 
 /** Whose pieces a label is about: 'your' or "opp's". */
@@ -226,11 +226,12 @@ export function passedPawns(board: Board, color: Color): Feature[] {
   return uniq(out);
 }
 
-/** Holes in the pawn shield of `color`'s castled king (on its back rank, not on the d/e-file): files next to
-    the king with no own pawn on the 2nd or 3rd rank. Files as in SF 15's shelter (king file kept within b-g). */
-export function shieldHoles(board: Board, color: Color): Feature[] {
+/** Holes in the pawn shield of `color`'s castled king (on its back rank, or within its first `ranks` ranks, not on the
+    d/e-file): files next to the king with no own pawn on the 2nd or 3rd rank. Files as in SF 15's shelter (king file
+    kept within b-g). */
+export function shieldHoles(board: Board, color: Color, ranks = 1): Feature[] {
   const out: Feature[] = [], k = board.kingOf(color), back = color === 'white' ? 0 : 7;
-  if (k === undefined || squareRank(k) !== back || squareFile(k) === 3 || squareFile(k) === 4) return out;
+  if (k === undefined || Math.abs(squareRank(k) - back) >= ranks || squareFile(k) === 3 || squareFile(k) === 4) return out;
   const own = [...board.pawn.intersect(board[color])], c = Math.min(Math.max(squareFile(k), 1), 6);
   for (let f = c - 1; f <= c + 1; f++)
     if (!own.some(p => squareFile(p) === f && Math.abs(squareRank(p) - back) <= 2)) out.push({ kind: 'shieldHole', file: FILE_NAMES[f] });
@@ -278,8 +279,9 @@ export function space(board: Board, color: Color): FeatureOf<'space'>[] {
 /** The pawn and square features of one side, `(board, color) -> [feature]`, for a position and for the change a move makes. */
 const STRUCTURE = [passedPawns, pawnWeaknesses, shieldHoles, outpostSquares, holes, space];
 
-/** Silman's imbalances as features: what already differs on the board before any move, for the side to move
-    ("yours"), the opponent, and both (the piece imbalance and the end notes). Each list may be empty.
+/** Silman's imbalances as features: what stands on the board, for the side to move ("yours"), the opponent, and both
+    (the piece imbalance and the end notes). Each list may be empty. A feature both sides have is listed for each (see
+    imbalances, which lists it once as shared), except the bishop pair, listed only for a side the other lacks it.
     ponytail: structure and space only; development and initiative are left to the SF 15 terms. */
 export function features(pos: Position, you: Color = pos.turn): FeatureSets {
   const b = pos.board, them = opposite(you);
@@ -304,10 +306,14 @@ export function features(pos: Position, you: Color = pos.turn): FeatureSets {
   return { yours: side(you), opponents: side(them), both };
 }
 
-/** The imbalances worded for the fact sheet; a side with none is null. */
+/** The imbalances worded for the fact sheet: what already differs on the board before any move per side, and under
+    "both" the shared features, so a feature both sides have (a rook on the open d-file each, an isolated a-pawn each)
+    reads "both sides: rook on open d-file" there, not as one side's asset. A list with none is null. */
 export function imbalances(pos: Position, you: Color = pos.turn): Imbalances {
-  const f = features(pos, you);
-  return { yours: orNull(f.yours.map(x => word(x))), opponents: orNull(f.opponents.map(x => word(x))), both: orNull(f.both.map(x => word(x, undefined, you))) };
+  const f = features(pos, you), theirs = new Set(f.opponents.map(key)), mine = new Set(f.yours.map(key));
+  const differ = (list: Feature[], other: Set<string>) => orNull(list.filter(x => !other.has(key(x))).map(x => word(x)));
+  const shared = f.yours.filter(x => theirs.has(key(x))).map(x => `both sides: ${word(x)}`);
+  return { yours: differ(f.yours, theirs), opponents: differ(f.opponents, mine), both: orNull([...f.both.map(x => word(x, undefined, you)), ...shared]) };
 }
 
 /** The pieces `you` and the opponent still have, as 'you: Q R R B N, opp: Q R B B N'. */
@@ -319,13 +325,17 @@ function piecesLeft(board: Board, you: Color): string {
 
 /** What stands at the end of one line but not the other: the imbalance labels at each leaf (from `you`'s view),
     the pieces left, and the labels only one leaf has. A trade, an outpost taken or a pawn made weak inside a
-    line shows up here, where the root "imbalances" cannot see it. */
-export function leafDiff(leafA: Position | null, leafP: Position | null, you: Color): LeafDiff | null {
+    line shows up here, where the root "imbalances" cannot see it. `root` is the position both lines start from: a king
+    that had left the centre there is not "still in the centre" at a leaf. */
+export function leafDiff(leafA: Position | null, leafP: Position | null, you: Color, root?: Position): LeafDiff | null {
   if (!leafA || !leafP) return null;
+  const colorOf = (whose: Owner) => (whose === 'your' ? you : opposite(you));
+  const central = (pos: Position, whose: Owner) => { const k = pos.board.kingOf(colorOf(whose)); return k !== undefined && squareFile(k) >= 3 && squareFile(k) <= 5; };
   // [whose, feature] pairs; `whose` is null for a feature both sides share, which is worded with its owner inside
   const flat = (pos: Position): [Owner | null, Feature][] => {
     const f = features(pos, you);
-    return [...f.yours.map((x): [Owner, Feature] => ['your', x]), ...f.opponents.map((x): [Owner, Feature] => ["opp's", x]), ...f.both.map((x): [null, Feature] => [null, x])];
+    return [...f.yours.map((x): [Owner, Feature] => ['your', x]), ...f.opponents.map((x): [Owner, Feature] => ["opp's", x]), ...f.both.map((x): [null, Feature] => [null, x])]
+      .filter(([whose, x]) => !(x.kind === 'kingInCentre' && whose && root && !central(root, whose)));
   };
   const a = flat(leafA), p = flat(leafP);
   for (const color of [you, opposite(you)]) {
@@ -335,13 +345,20 @@ export function leafDiff(leafA: Position | null, leafP: Position | null, you: Co
       p.push([owner(color, you), { kind: 'islandCount', count: islands.to }]);
     }
   }
-  // the same fact at both leaves is the same owner and every field equal; a wording change cannot alter that
-  const same = ([w, f]: [Owner | null, Feature], [v, g]: [Owner | null, Feature]) => w === v && JSON.stringify(f) === JSON.stringify(g);
-  const only = (x: [Owner | null, Feature][], y: [Owner | null, Feature][]) => orNull(x.filter(e => !y.some(o => same(e, o))).map(([whose, f]) => (whose ? `${whose} ${word(f)}` : word(f, undefined, you))));
+  // the same fact at both leaves is the same owner and every field equal; a wording change cannot alter that. A bad
+  // bishop is the same fact while that side's bishop of that colour is bad, wherever it stands and whichever pawns fix it
+  const same = ([w, f]: [Owner | null, Feature], [v, g]: [Owner | null, Feature]) => w === v && (JSON.stringify(f) === JSON.stringify(g)
+    || (f.kind === 'badBishop' && g.kind === 'badBishop' && f.color === g.color && LIGHT.has(parseSquare(f.square)) === LIGHT.has(parseSquare(g.square))));
+  // a shield pawn gone after both lines is no difference where the other line's king only stepped off its back rank
+  // (Kh2, Kf2): measured from its first two ranks, the other leaf has the same hole
+  const stepped = (e: [Owner | null, Feature], other: Position) => e[1].kind === 'shieldHole' && !!e[0]
+    && shieldHoles(other.board, colorOf(e[0]), 2).some(h => key(h) === key(e[1]));
+  const only = (x: [Owner | null, Feature][], y: [Owner | null, Feature][], other: Position) => orNull(x.filter(e => !y.some(o => same(e, o)) && !stepped(e, other))
+    .map(([whose, f]) => (whose ? `${whose} ${word(f)}` : word(f, undefined, you))));
   return {
     pieces_left: { alternative: piecesLeft(leafA.board, you), played: piecesLeft(leafP.board, you) },
-    only_after_alternative: only(a, p),
-    only_after_played: only(p, a),
+    only_after_alternative: only(a, p, leafP),
+    only_after_played: only(p, a, leafA),
   };
 }
 

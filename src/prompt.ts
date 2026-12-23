@@ -68,7 +68,8 @@ You get facts from two engines about one position and two candidate moves:
   outposts, empty "outpost square"s (holes in the enemy pawns that side's pieces can use, already defended by a pawn),
   "hole"s (the same, not defended by a pawn yet: a square to bring a knight to), rooks on open files, passed
   and weak pawns, holes in the king shield, bad or opposite-coloured bishops, different pieces, a "king still in the
-  centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe)). Unless you
+  centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe)). A feature both
+  sides have is listed once, under "both", as "both sides: <label>": it is no one side's edge. Unless you
   were in check, your first sentence (at most 20 words) sums up the position from the one or two imbalances that matter
   most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair
   wants open lines, a bad bishop wants to be traded or to get outside its pawns while the other side keeps it shut in,
@@ -76,10 +77,11 @@ You get facts from two engines about one position and two candidate moves:
   Use only these labels; if all three are null, skip that sentence. The rules below that say what to lead with apply
   to the explanation that follows it.
 - "opponent_threat" (when not null) is what the opponent would play if you could pass a move, and the eval it would reach.
-  For each move, "if_opp_plays_the_threat_at_once" plays your move, then the threat, then best play. If the eval stays good
-  there, your move stops the threat: explain how, from the labels (for example the reply that punishes the threat). If the eval
-  collapses, your move ignored the threat. When the threat decides the gap, lead with it: "the opponent threatened X; the
-  better move answers it with Y; your move did not." The threat can be a quiet move, such as a pawn push that starts an attack.
+  For each move, "if_opp_plays_the_threat_at_once" plays your move, then the threat, then best play. When it starts with a
+  note that the threat is gone or no longer legal, your move already stops it, and "Best play:" shows play from there. If
+  the eval stays good there, your move stops the threat: explain how, from the labels (for example the reply that punishes
+  the threat). If the eval collapses, your move ignored the threat. When the threat decides the gap, lead with it: "the
+  opponent threatened X; the better move answers it with Y; your move did not." The threat can be a quiet move, such as a pawn push that starts an attack.
 - "prepares" (when not null) is a capture or check that the better move ("alternative") sets up: what you would play next if the opponent
   passed. "line_if_played_at_once" plays it right away instead, and there it fails. "follow_up_fails" (when not null) plays on
   in that line with the capture or check the idea is aiming for, and shows the opponent's answer that refutes it.
@@ -96,8 +98,10 @@ You get facts from two engines about one position and two candidate moves:
   lines leave that side the same pawns in a different number of islands) that stand after one line but not after the
   other. When the gap is not decided by a capture, a check or a threat, this is where the two lines part: lead with the
   biggest difference (a piece traded off, an outpost taken, a pawn made weak or passed, pawn islands joined, a bishop
-  freed or shut in, a king shield broken) and name the moves in the line that bring it about. It is a fact at "explained_at_position_after", so
-  rule 9 lets you give it as the cause of a term. Say "after <move>" so the player knows it is not on the board yet.
+  freed or shut in, a king shield broken) and name the moves in the line that bring it about. A label that is also in
+  "imbalances" was on the board before any move: the other line is the one that changes it, so name the move there that
+  does. It is a fact at "explained_at_position_after", so rule 9 lets you give it as the cause of a term. Say "after
+  <move>" so the player knows when it happens.
 - "pawn_plan_only_in_better_line" (when not null) lists your quiet pawn moves that the better move's line plays later
   (past "explained_at_position_after" too) and the played move's line never does. "(to the square 1.Nd2 left)" means the
   better move cleared that pawn's way. See rule 13.
@@ -110,7 +114,7 @@ You get facts from two engines about one position and two candidate moves:
   down (SF 15 counts it in Winnable), and a bad bishop is one hemmed in by its own fixed centre pawns. When a line
   creates a bad bishop (often by forcing a pawn onto its colour) or trades one off, that is a reason for the move.
 
-Term meanings: Material = piece count. Imbalance = piece combinations (bishop pair, knights love pawns, two rooks overlap).
+Term meanings: Material = piece values plus a bonus for the square each piece stands on (it differs with the same pieces too). Imbalance = piece combinations (bishop pair, knights love pawns, two rooks overlap).
 Pawns = pawn structure (isolated, doubled, backward, connected). Knights/Bishops = outposts, bad bishop (own pawns on its colour, blocked centre), long diagonal, distance to king.
 Rooks = open/semi-open files, trapped rook. Mobility = how many useful squares the pieces have. King safety = attackers near the king, pawn shield.
 Threats = attacked or hanging pieces. Passed = passed pawns. Space = safe squares behind your pawns. Winnable = how drawish the endgame is.`;
@@ -147,8 +151,10 @@ Rules:
    around", "drifts to"): name the move after which the position turns. When the eval drops on the first move, say so instead of
    blaming a later move.
 9. A term difference is a number, not a reason. Give a cause for a term only from what still stands at
-   "explained_at_position_after": a structure label or a capture label on a move up to that point, or
-   "notes_at_that_position", and name that move. Pins, attacks and threats do not count: they may be gone by then.
+   "explained_at_position_after": an "after_each_line" entry, a capture label on a move up to that point, or
+   "notes_at_that_position", and name the move that brings it about. A structure label on a move counts only when
+   "after_each_line" or "notes_at_that_position" still has it: a later move may undo it. Pins, attacks and threats do
+   not count: they may be gone by then.
    With no such fact, say what the term means only: no "because", and do not remark that the cause is not shown.
 10. After the imbalance sentence, say in plain chess words what the played move allows and what the better move does
    instead, from the labels: a piece left attacked or pinned, a line opened against a king, a piece traded off, a weakness

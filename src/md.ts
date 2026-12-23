@@ -47,10 +47,11 @@ type Ply = Pick<LinePly, 'no' | 'san'>;
     holds the SAN moves from the explained position through it. `lines` are line_with_evals strings from that position.
     A move is linked only when the lines give it one history. */
 export function linkMoves(html: string, lines: string[]): string {
-  // every line as [{no, san}]; a "Why X fails:" line branches off its main line at its first move
+  // every line as [{no, san}]; a "Why X fails:" line branches off its main line at its first move, or goes on from its
+  // end when the main line stops before that move
   const vars = lines.filter(Boolean).flatMap(text => {
     const [main, ...whys] = linePlies(text).map(row => row.map(({ no, san }) => ({ no, san: san.replace(/[+#]/g, '') })));
-    return [main, ...whys.map(w => [...main.slice(0, main.findIndex(m => m.no === w[0]?.no)), ...w])];
+    return [main, ...whys.map(w => { const at = main.findIndex(m => m.no === w[0]?.no); return [...main.slice(0, at < 0 ? main.length : at), ...w]; })];
   });
   return html.replace(RUN, run => {
     let at: [Ply[], number][] = []; // [line, index] pairs the previous move of this run can be
