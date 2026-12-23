@@ -269,7 +269,7 @@ function judge(facts: string, answer: string, ref: string | undefined) {
   return claude<Verdict>(legend(JUDGE), `Fact sheet:\n${facts}\n\nAnswer:\n${answer}${ref ? `\n\nReference reason:\n${ref}` : ''}`, ref ? WITH_REFERENCE : VERDICT);
 }
 
-const JUDGE_MODEL = 'claude-opus-5-5'; // the judge is one model, whatever the explainer's pick is
+const JUDGE_MODEL = 'claude-opus-5-6'; // the judge is one model, whatever the explainer's pick is
 
 /** One Opus call with a cached system prompt and a JSON schema; returns the parsed JSON plus usage. */
 async function claude<V>(system: string, content: string, schema: object): Promise<V & { usage: Usage }> {

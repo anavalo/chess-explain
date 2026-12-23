@@ -52,12 +52,14 @@ document.getElementById('key-form')!.onsubmit = async e => {
 showKeyStatus();
 
 // the model is a setting too: a pick is one model for every call of a request, or one for the ideas call and one for
-// the writer (see stepModels). A saved pick the picker does not offer becomes the default.
+// the writer (see stepModels). A pick saved with Opus 5.5 moves to Opus 5.6, which took its place at the same price; any
+// other saved pick the picker does not offer becomes the default.
 const model = () => document.querySelector<HTMLInputElement>('input[name="model"]:checked')!.value;
-chrome.storage.local.get<{ model?: string }>('model').then(({ model: m }) => {
+chrome.storage.local.get<{ model?: string }>('model').then(({ model: saved }) => {
+  const m = saved?.replace('claude-opus-5-5', 'claude-opus-5-6');
   const radio = m && document.querySelector<HTMLInputElement>(`input[name="model"][value="${CSS.escape(m)}"]`);
   if (radio) radio.checked = true;
-  else if (m) chrome.storage.local.set({ model: model() });
+  if (saved && saved !== model()) chrome.storage.local.set({ model: model() });
 });
 settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name === 'model' && chrome.storage.local.set({ model: e.target.value });
 // positional depth: before the answer, the picked model proposes positional ideas, the board checks them, and the

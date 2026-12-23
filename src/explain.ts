@@ -888,7 +888,7 @@ export async function ask(system: string, facts: object, apiKey: string, model: 
       output_config: { effort: 'high' },
       fallbacks: 'default',
       ...onText && { stream: true },
-      // cached for 5 minutes: a write costs 1.25x input, a read 0.20 $/MTok (Opus 5.5, Fable 5.2), so one call in 5
+      // cached for 5 minutes: a write costs 1.25x input, a read 0.20 $/MTok (Opus 5.6, Fable 5.2), so one call in 5
       // minutes pays the write premium and two or more save. A prompt under 512 tokens is simply not cached.
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: JSON.stringify(facts, null, 1) }],

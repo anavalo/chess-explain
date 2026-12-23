@@ -11,9 +11,9 @@ export interface RuleProblem { rule: number; problem: string }
 export interface CheckedSheet { position_before_move?: Pick<PositionBefore, 'you_are_in_check_from'>; alternative?: Pick<ScoredMove, 'cp'> }
 
 /** The default pick, used unless the panel's picker (or --model) names another: Fable 5.2 makes the ideas call, Opus
-    5.5 writes. On the book positions this gave the book's reason as often as Fable 5.2 for every call, and more often
-    than Opus 5.5 for every call. */
-export const MODEL = 'claude-fable-5-2+claude-opus-5-5';
+    5.6 writes. The split was measured with Opus 5.5 as the writer: on the book positions it gave the book's reason as
+    often as Fable 5.2 for every call, and more often than Opus 5.5 for every call. Opus 5.6 was not measured. */
+export const MODEL = 'claude-fable-5-2+claude-opus-5-6';
 
 /** The models a pick stands for, by step: {ideas, writer}. A pick (the panel's picker, --model) is one model id, which
     makes every call, or two joined by '+': the first makes the ideas call (the Concept proposer, the Planner), the

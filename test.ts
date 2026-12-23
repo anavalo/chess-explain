@@ -554,15 +554,15 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
 let sent!: Record<string, unknown>;
 globalThis.fetch = (async (url, { body }: RequestInit) => ((sent = JSON.parse(body as string)),
   Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fine.' }] }))) as typeof fetch;
-assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5'), 'Fine.');
+assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'), 'Fine.');
 const cached = (text: string) => [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
-assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-5', cached(PROPOSER), [{ role: 'user', content: JSON.stringify(cSheet, null, 1) }]]);
+assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', cached(PROPOSER), [{ role: 'user', content: JSON.stringify(cSheet, null, 1) }]]);
 // prompt caching: with depth on, the proposer's prompt and then the explainer's and the rule picker's go as one cached block each
 {
   const seen: unknown[] = [];
   globalThis.fetch = (async (url, { body }: RequestInit) => (seen.push(JSON.parse(body as string).system), Response.json({ stop_reason: 'end_turn',
     content: [{ type: 'text', text: seen.length === 1 ? JSON.stringify(claims) : 'Fine.' }] }))) as typeof fetch;
-  const r = await answer(cSheet, llmWith('key'), { model: 'claude-opus-5-5', depth: true });
+  const r = await answer(cSheet, llmWith('key'), { model: 'claude-opus-5-6', depth: true });
   assert.deepEqual([r.text, r.concepts!.length], ['Fine.', 1]);
   assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor(true)), cached(PICKER)]);
 }
@@ -602,23 +602,23 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-5', c
   }) as typeof fetch;
   const heard: string[] = [];
   events = transcript('end_turn');
-  const text = await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5', t => heard.push(t));
+  const text = await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', t => heard.push(t));
   assert.deepEqual(heard, [parts[0], parts[0] + parts[1], parts.join('')]);
   assert.equal(text, parts.join(''));
-  assert.equal(text, await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5'));
+  assert.equal(text, await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'));
   assert.deepEqual([streamedReq.stream, streamedReq.fallbacks, streamedReq.system], [true, 'default', cached(PROPOSER)]);
   events = transcript('end_turn', [['error', { error: { type: 'overloaded_error', message: 'Overloaded' } }]]);
-  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5', () => {}), /Anthropic API error: Overloaded/);
+  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', () => {}), /Anthropic API error: Overloaded/);
   assert.equal(cancelled, 1);
   events = transcript('refusal');
-  assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5', () => {}), '(the model declined to answer)');
+  assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', () => {}), '(the model declined to answer)');
   events = transcript('end_turn').slice(0, -2); // cut off before its stop reason: not an answer
-  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5', () => {}), /cut off/);
+  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', () => {}), /cut off/);
   assert.equal(cancelled, 1); // a stream read to its end has nothing left to close
   globalThis.fetch = async () => new Response(new ReadableStream({ pull(c) { c.error(new Error('timed out')); } }));
-  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5', () => {}), /stopped arriving \(timed out\)/);
+  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', () => {}), /stopped arriving \(timed out\)/);
   globalThis.fetch = async () => new Response('<html>');
-  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-5'), /Could not read the reply/);
+  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'), /Could not read the reply/);
 }
 // the deeper read's prompt is the plain one plus the "verified_concepts" entry
 assert.ok(systemFor(true).includes('"verified_concepts"') && systemFor(true)
@@ -1223,7 +1223,7 @@ try {
   calls = [];
   proposer = 'No ideas.';
   r = await ask('r4rkb/ppR5/3Np1pp/4n3/5N2/4Q3/q4PPP/3R2K1 w - - 2 24', 'Re7', 'd1f1', { depth: true });
-  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-opus-5-5'], [PICKER, 'claude-fable-5-2']]); // the default pick: one model for the ideas and the rule, one writes
+  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-opus-5-6'], [PICKER, 'claude-fable-5-2']]); // the default pick: one model for the ideas and the rule, one writes
   assert.deepEqual([r.read, r.concepts, 'verified_concepts' in facts, facts.verified_concepts], [false, null, true, null]);
   assert.equal(r.result.note, 'Could not read the positional ideas in the reply.');
   assert.ok(!r.result.lines.includes(facts.prepares!.follow_up_fails!)); // it starts mid-line: a link could not play it
@@ -1244,7 +1244,7 @@ try {
   toHole('c5', [holeChecks('c5')[1]]), toHole('b6', holeChecks('b6')), toHole('d6', holeChecks('d6', 'more than 4'))]);
   const planStub = async (system: string, f: object, model: string) => (planCalls.push([system, model]), system === PLANNER ? kingside : (sheets.push(f), 'Push to **f4** with 1.f4.'));
   const plan = await findPlan(engines, quiet, planStub, { onStep: t => planSteps.push(t) });
-  assert.deepEqual(planCalls, [[PLANNER, 'claude-fable-5-2'], [PLAN_SYSTEM, 'claude-opus-5-5'], [PLAN_PICKER, 'claude-fable-5-2']]); // the default pick
+  assert.deepEqual(planCalls, [[PLANNER, 'claude-fable-5-2'], [PLAN_SYSTEM, 'claude-opus-5-6'], [PLAN_PICKER, 'claude-fable-5-2']]); // the default pick
   assert.deepEqual(planSteps, ['Looking for plan ideas', 'Asking Claude']);
   assert.deepEqual([plan.facts.plan_kind, plan.facts.side_to_move], ['positional', 'White']);
   assert.match(plan.facts.best.line_with_evals, /^1\. you f4 \[pawn gains space/);

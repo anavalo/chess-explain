@@ -62,7 +62,7 @@ Other product facts:
   until the user clicks.
 - **No evaluation numbers in answers.** Answers use words, not centipawns.
 - **Two models, named only in the picker.** The settings offer a split (the default): Claude Fable 5.2
-  for the ideas call, Claude Opus 5.5 for the writing. They also offer each model alone, which then makes
+  for the ideas call, Claude Opus 5.6 for the writing. They also offer each model alone, which then makes
   every call of a request. Other panel text says "the model".
 - TypeScript, no framework. `npm run build` bundles `src/` into `extension/background.js` and
   `extension/panel.js`; both are build output, not committed. The Stockfish builds are committed.
@@ -88,7 +88,7 @@ Other product facts:
   decisive point more often.
 - Positional depth on 39 positions from Silman's *How to Reassess Your Chess*: the book's reason given
   in 34 of 78 answers, up from 14, with no clear rise in false claims (README, How it works).
-- Cost with Opus 5.5: about 5 to 10 cents an explanation with positional depth (on by default), about 3
+- Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation with positional depth (on by default), about 3
   to 6 without. Fable 5.2 costs twice as much per token; the default split pays that on the ideas call only.
   Neither was measured (README, Cost).
 - `PRIVACY.md`: what leaves the browser and where it goes.
