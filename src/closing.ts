@@ -1,6 +1,6 @@
 // The closing line of an answer or a plan: the rule line, a book rule of thumb tied to the board, when the rule picker
 // finds one whose board checks hold. Without one an answer keeps the advice line the explainer wrote itself ("Next
-// time:", rule 15 in prompt.ts), and a plan has no closing line.
+// time:", a thinking habit, with its own "Here:" tie: rule 15 in prompt.ts), and a plan has no closing line.
 // closed() is a written text with its closing line; closingOf() reads a closed text back for the rule checks.
 import { DECLINED } from './explain.ts';
 import { claimsIn, verify } from './concepts.ts';
@@ -16,7 +16,7 @@ export interface RulePick extends Claim { rule: string; kind: 'follows' | 'bent'
 export interface Closing { read: string; found: RuleProblem[] }
 
 const RULES = new Map(RULE_POOL.map(r => [r.id, r.rule]));
-const TIE = 12, ADVICE = 15; // the most words a "Here:" tie and an advice line may run to
+const TIE = 12, ADVICE = 18; // the most words a "Here:" tie and an advice line may run to
 const count = (s?: string) => String(s ?? '').trim().split(/\s+/).filter(Boolean).length;
 
 /** The advice line's start, "Next time:" (bold or not), at a line start; and what a streamed line may yet grow into. */
@@ -28,9 +28,9 @@ const ALSO = /^\**Also good:/;
 /** The text `write(onText)` writes (the writer's call, streaming to the `onText` it is handed), with its closing
     line. `sheet` is the writer's fact sheet or plan sheet (a plan sheet has "best"). Beside the writer, `model` picks
     the rule line for it: one `llm(PICKER, sheet, model)` call, PLAN_PICKER for a plan sheet, and no call for a
-    tactical plan (stage 0: no rule on 16 of 16). In an answer the rule line takes the place of the advice line, or goes
-    after the last line when there is none. In a plan it is a block of its own, before the "Also good:" line when the
-    plan has one, else last. No rule line, a decline or no text: the text as written. `onText` hears the stream only up
+    tactical plan (stage 0: no rule on 16 of 16). In an answer the rule line takes the place of the advice line and its
+    tie, or goes after the last line when there is none. In a plan it is a block of its own, before the "Also good:"
+    line when the plan has one, else last. No rule line, a decline or no text: the text as written. `onText` hears the stream only up
     to the advice line (a last line that may yet become one is held back too), then the closed text, so the closing
     line shows once, never swapped. */
 export async function closed(write: (onText: OnText | undefined) => Promise<string>, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
@@ -78,21 +78,26 @@ function placed(text: string, rule: string | null, plan: boolean) {
     return [lines.slice(0, at).join('\n').trimEnd(), rule, lines.slice(at).join('\n')].filter(Boolean).join('\n\n');
   }
   const i = lines.findIndex(l => NEXT.test(l));
-  return (i < 0 ? [...lines, rule] : [...lines.slice(0, i), rule, ...lines.slice(i + 1)]).join('\n');
+  return (i < 0 ? [...lines, rule] : [...lines.slice(0, i), rule, ...lines.slice(i + 1 + tied(lines, i))]).join('\n');
 }
 
+/** 1 when the line after the advice line `i` is its "Here:" tie, else 0. */
+const tied = (lines: string[], i: number) => Number(/^\**Here:/.test(lines[i + 1] ?? ''));
+
 /** A closed text, read back for the rule checks. Returns {read, found}. `read` is what checkAnswer() (prompt.ts)
-    reads and counts: the text without a rule line's sentence, which is the pool's and not the writer's; the "Here:" tie
-    stays. `found` is rule 15's problems, as checkAnswer()'s [{rule, problem}]: a tie over TIE words, an advice line
-    that is not last or runs over ADVICE words. */
+    reads and counts: the text without the closing sentence (a rule line's is the pool's, not the writer's; the advice
+    line's habit is outside the word limit); the "Here:" tie stays. `found` is rule 15's problems, as checkAnswer()'s
+    [{rule, problem}]: a tie over TIE words; an advice line that is not last, runs over ADVICE words or names a square,
+    which ties the habit to one position. */
 export function closingOf(answer: string): Closing {
   const found: RuleProblem[] = [];
   const flag = (problem: string) => found.push({ rule: 15, problem });
   const tie = count(answer.match(/^Here:(.*)$/m)?.[1]);
   if (tie > TIE) flag(`here ${tie} words`);
   const lines = answer.trim().split('\n'), advice = lines.findIndex(l => NEXT.test(l));
-  if (advice >= 0 && advice < lines.length - 1) flag('advice not last');
+  if (advice >= 0 && advice + tied(lines, advice) < lines.length - 1) flag('advice not last');
   const words = advice >= 0 ? count(lines[advice].replace(NEXT, '')) : 0;
   if (words > ADVICE) flag(`advice ${words} words`);
-  return { read: answer.replace(/^Rule( bent)?: .*\n(?=Here:)/m, ''), found };
+  if (advice >= 0 && /[a-h][1-8]\b|\bO-O/.test(lines[advice])) flag('advice names a square');
+  return { read: answer.replace(/^(Rule( bent)?:|\**Next time:\**) .*\n(?=Here:)/m, ''), found };
 }

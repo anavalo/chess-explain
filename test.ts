@@ -62,7 +62,8 @@ assert.equal(Object.values(KINDS).filter(k => !k.sample).length, 3); // pieceImb
 // rule checks: each answer fails exactly the rules listed; move numbers, squares and ranks are not numbers
 const sheet: CheckedSheet & { played: { line_with_evals: string } } = { played: { line_with_evals: '12. you Nf3 [x] (+0.3) 12... opp Nc6 (+0.2)' } };
 const failed = (answer: string) => { const { read, found } = closingOf(answer); return [...found, ...checkAnswer(read, sheet)].map(c => c.rule); };
-assert.deepEqual(failed('After 12.Nf3 Nc6 your rook reaches the 7th rank.\nNext time: ask what Nf3 gives up.'), []);
+assert.deepEqual(failed('After 12.Nf3 Nc6 your rook reaches the 7th rank.\nNext time: before a knight move, ask what it stops guarding.\nHere: your knight on f3 leaves e5.'), []);
+assert.deepEqual(failed('12.Nf3 wins.\nNext time: ask what Nf3 gives up.'), [15]); // a habit names no square
 assert.deepEqual(failed('word '.repeat(121)), [5]);
 assert.deepEqual(checkAnswer('word '.repeat(150), sheet, { maxWords: 200 }), []); // a plan may run to 200 words
 assert.deepEqual(failed('12. Nf3 wins.'), [6]);
@@ -83,9 +84,11 @@ assert.deepEqual(checkAnswer('12.Nf3 is a small edge and winning.', losing).map(
 assert.deepEqual(checkAnswer('12.Nf3 loses less, winning a pawn.', losing), []);
 assert.deepEqual(checkAnswer('12.Nf3 is a small edge.', { ...sheet, alternative: { cp: 40 } }), []);
 assert.deepEqual(failed('Next time: ask.\nThen play on.'), [15]);
-assert.deepEqual(failed(`Next time: ${'word '.repeat(16)}`), [15]);
-// both limits are met by a line at the limit: 15 words of advice (bold or not), a tie of 12
-assert.deepEqual(failed(`**Next time:** ${'word '.repeat(15)}`), []);
+assert.deepEqual(failed('Next time: ask.\nHere: your rook.\nThen play on.'), [15]);
+assert.deepEqual(failed(`Next time: ${'word '.repeat(19)}`), [15]);
+// both limits are met by a line at the limit: 18 words of advice (bold or not), a tie of 12
+assert.deepEqual(failed(`**Next time:** ${'word '.repeat(18)}`), []);
+assert.deepEqual(failed(`${'word '.repeat(118)}\nNext time: ${'word '.repeat(18)}\nHere: ask.`), []); // the habit is outside the 120 words
 assert.deepEqual(failed(`12.Nf3 wins.\nRule: we trade.\nHere: ${'word '.repeat(12)}`), []);
 // a bent rule line's sentence is skipped too; a "Rule:" line with no "Here:" under it is the writer's own, and is read
 assert.deepEqual(failed('12.Nf3 wins.\nRule bent: we keep the initiative.\nHere: your rook.'), []);
@@ -698,6 +701,8 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
   })).text;
   assert.equal(await run(good), `d4 takes the centre.\n${rule}`);
   assert.equal(await run(good, 'd4 takes the centre.\n\n**Next time:** ask.\n'), `d4 takes the centre.\n\n${rule}`);
+  for (const here of ['Here: e5 falls.', '**Here:** e5 falls.']) // the advice line's own tie goes with it
+    assert.equal(await run(good, `d4 takes the centre.\nNext time: ask.\n${here}`), `d4 takes the centre.\n${rule}`);
   assert.equal(await run(good, 'd4 takes the centre.'), `d4 takes the centre.\n${rule}`);
   assert.equal(await run(good, 'd4.\nNext time: ask.\nThen play on.'), `d4.\n${rule}\nThen play on.`); // only the advice line goes
   assert.equal(await run(good, ''), ''); // no text, no rule line

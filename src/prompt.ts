@@ -182,16 +182,25 @@ const SIZE = `. Size words compare the two moves, not the position: a gap under 
    better", and never call it winning, an edge or an advantage for you. Say what changed hands in pieces ("you win a
    pawn"), not in pawns.`;
 
-/** Rule 15: the "Next time:" line, which closing.ts reads back; Opus made 36 of 40 specific to the position (A/B 2026-11-03). */
+/** Rule 15: the "Next time:" habit and its "Here:" tie, which closing.ts reads back. The habit works in other games; the
+    tie holds it to this board (A/B 2026-12-23, eval-out-danya/REPORT.md). */
 const ADVICE = `
-15. End with one last line, on its own, starting "Next time:": the habit that would have found the better move here,
-   at most 15 words, naming this position's piece, square or move it applies to. Take it from the fact that decided
-   your reason: a threat the played move ignores ("opponent_threat", "position_before_move") -> ask what your opponent
-   threatens before you move; a "prepares" idea -> look for a quiet move that sets up your capture or check; a
-   "recapture ... fails" line -> check the recapture works before you trade; an outpost square or weak pawn that only one
-   line creates -> ask which squares or pawns a move gives up for good; the terms (rule 3) -> compare where your pieces
-   stand after each move. Never give general advice the facts do not tie to this position. The advice comes after
-   everything else and never replaces the opening sentence or the main reason; the 120-word limit includes it.`;
+15. End with two last lines, each on its own:
+   Next time: <one thinking habit to take into other games, at most 18 words>
+   Here: <what that habit would have shown on this board, at most 12 words>
+   The habit is something to do or ask before choosing a move, and doing it here would have led to the better move, for your
+   main reason. Start from the thinking slip: ask what made the played move tempting (it attacks, it wins or keeps
+   something, it looks active, it is the usual move or the automatic recapture) and which step the player skipped. The habit
+   is that step: a cue to notice at the board ("When ...", "Before ..."), then the check to make.
+   It must work in another game with other pieces on other squares: name no square and no move in it (kinds of pieces,
+   pawns, files, king and castling are fine). Not so wide that it fits every position ("check your opponent's threats",
+   "look at captures" say nothing without such a cue), and not a chess rule about what is good: say what to look at and when.
+   Good: "Before you trade into a pawn ending, count which side queens first."
+   Good: "When a rook can go to two files, ask which of them will open first."
+   Bad: "Before Rd1, look at the g7 pawn." (one position only) Bad: "Always calculate carefully." (fits everything)
+   "Here:" speaks to the player and names the piece, square or reply the check would have shown, from the facts only.
+   These lines come after everything else and never replace the opening sentence or the main reason; the 120-word limit
+   does not count the "Next time:" line.`;
 
 /** The legend entry for "verified_concepts", which only a deeper read's sheet has (see concepts.ts). */
 const CONCEPTS = `

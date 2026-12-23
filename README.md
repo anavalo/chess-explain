@@ -75,7 +75,8 @@ An explanation may end with a rule of thumb from the chess books, when one fits 
 moves: a `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A
 separate call picks at most one rule from a fixed list of 231 and backs it with the same kind of board checks;
 the extension drops the rule when a check does not hold. When no rule fits, as with a tactic, the answer ends
-with its "Next time:" line as before. The call runs with the positional depth switch on or off.
+with a "Next time:" line: a thinking habit to take into other games (what to notice, then what to check), and a
+`Here:` line with what it would have shown on this board. The call runs with the positional depth switch on or off.
 On 39 positions from Silman's *How to Reassess Your Chess*, this took Opus from giving the book's reason in
 14 of 78 answers to 34, with no clear rise in false claims.
 
@@ -243,7 +244,8 @@ with a plain one, judge both with `--deep`. `--facts DIR` reuses the fact sheets
 instead of running the engines, so a prompt or model change takes a minute or two instead of half an hour.
 `out-dir/summary.txt` lists the rule checks each answer fails: over 120 words, raw labels, a space after a move
 number, a check or move that is not in the fact sheet, story words, evals or other numbers, naming the engine, and a
-"Next time:" line that is not last or runs over 15 words, and a rule line whose "Here:" runs over 12 words.
+"Next time:" line that is not last, runs over 18 words or names a square, and a "Here:" line over 12 words. The
+"Next time:" line and a rule's sentence do not count towards the 120 words.
 `--summary` re-checks
 an existing `out-dir` without a run. `--judge` also has Claude Opus grade each answer against its fact sheet:
 whether it finds the decisive point, which of its claims the facts do not support, and whether it invents a
