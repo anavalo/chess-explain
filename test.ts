@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -446,11 +446,11 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
     };
   };
   const other = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
-  interface FakeNode { id?: string; fen?: string; san?: string; children?: FakeNode[]; ceval?: { pvs: { moves: string[] }[] } }
+  interface FakeNode { id?: string; fen?: string; san?: string; children?: FakeNode[]; ceval?: { nodes?: number; pvs: { moves: string[] }[] } }
   interface FakeGround { drawn: (Shape | string)[] | null; setAutoShapes(shapes: (Shape | string)[]): void }
   interface FakeStudy { data?: { chapter: { id: string } }; relay?: object }
   interface FakeCtrl {
-    path: string; node: FakeNode; chessground: FakeGround; isCevalAllowed?: () => boolean; cevalEnabled: () => boolean;
+    path: string; node: FakeNode; nodeList?: FakeNode[]; chessground: FakeGround; isCevalAllowed?: () => boolean; cevalEnabled: () => boolean;
     study?: FakeStudy; ongoing: boolean | null; data?: { game: { id: string } };
     userJumpIfCan(path: string): void; playUciList(ucis: string[]): void; setChessground(c: FakeGround): void; setAutoShapes(): void;
   }
@@ -481,7 +481,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   const board = lichessBoard(shipped('panel.js'));
   // one read for both flows; lichess's top move only while lichess shows its engine
   let page = fakePage();
-  assert.deepEqual(await board.read(), { fen: start, path: '', best: 'd2d4', next: 'e4', user: 'fable6', ahead: [], game: null });
+  assert.deepEqual(await board.read(), { fen: start, path: '', best: 'd2d4', next: 'e4', user: 'fable6', ahead: [], last: null, game: null });
   // the game: the study chapter's id, else the game's; none on a board that is no game
   fakePage({ data: { game: { id: 'AbCd1234' } } });
   assert.equal((await board.read()).game, 'AbCd1234');
@@ -499,7 +499,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   await assert.rejects(board.read(), refused);
   // and in a study where lichess does not allow it: computer analysis turned off, or an interactive lesson
   fakePage({ allowed: false, engineOn: false, study: {} });
-  assert.deepEqual(await board.read(), { fen: start, path: '', best: undefined, next: 'e4', user: 'fable6', ahead: [], game: null });
+  assert.deepEqual(await board.read(), { fen: start, path: '', best: undefined, next: 'e4', user: 'fable6', ahead: [], last: null, game: null });
   // but not in a broadcast or with a game in progress; an `ongoing` that cannot be read fails closed
   for (const page of [{ study: { relay: {} } }, { study: {}, ongoing: true }, { study: {}, ongoing: null }]) {
     fakePage({ allowed: false, ...page });
@@ -515,6 +515,30 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   assert.deepEqual((await board.read()).ahead, [{ fen: 'f2', path: 'aabb', next: 'Nf3' }, { fen: 'f4', path: 'aabbccdd', next: 'Bb5' }]);
   Object.assign(page.ctrl, { path: 'aa', node: n1 });
   assert.deepEqual((await board.read()).ahead, [{ fen: 'f3', path: 'aabbcc', next: 'Nc6' }]);
+  // the move that led here, in the position it was played in: a side line's too (never its parent's first child), with
+  // the engine's top move of that position, not of this one; none at the first position or with the engine off
+  const tried = { id: 'yy', san: 'd4', fen: 'tried', children: [], ceval: { pvs: [{ moves: ['a7a6'] }] } };
+  const from = { id: 'aa', san: 'e4', fen: 'f1', children: [n2, tried], ceval: { nodes: NODES, pvs: [{ moves: ['g8f6', 'b1c3'] }] } }, root = { fen: start, children: [from] };
+  Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
+  const leaf = await board.read();
+  assert.deepEqual([leaf.fen, leaf.path, leaf.best, leaf.next, leaf.ahead, leaf.last],
+    ['tried', 'aayy', 'a7a6', undefined, [], { fen: 'f1', path: 'aa', best: 'g8f6', next: 'd4' }]);
+  // that search stopped when the move was played: one shorter than the extension's own names no best
+  from.ceval.nodes = NODES - 1;
+  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4' });
+  from.ceval.nodes = NODES;
+  Object.assign(page.ctrl, { path: 'aa', node: from, nodeList: [root, from] });
+  assert.deepEqual((await board.read()).last, { fen: start, path: '', best: undefined, next: 'e4' });
+  Object.assign(page.ctrl, { path: '', node: root, nodeList: [root] });
+  assert.equal((await board.read()).last, null);
+  page = fakePage({ engineOn: false });
+  Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
+  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4' });
+  // a wrong try in an interactive lesson, where lichess allows no engine
+  page = fakePage({ allowed: false, engineOn: false, study: { data: { chapter: { id: 'ch4pt3r1' } } } });
+  Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
+  const lesson = await board.read();
+  assert.deepEqual([lesson.last, lesson.game], [{ fen: 'f1', path: 'aa', best: undefined, next: 'd4' }, 'ch4pt3r1']);
   fakePage();
   delete globalThis.window.site!.analysis;
   await assert.rejects(board.read(), /Open a lichess analysis board or study/);
@@ -847,7 +871,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
   // moment later, as chrome.tabs answers
   {
     const data: Stored = {}, storage: Store = { get: async k => structuredClone({ [k]: data[k] }), set: async o => void Object.assign(data, structuredClone(o)) };
-    const at = (fen: string, path: string, more?: Partial<BoardPosition>): BoardPosition => ({ fen, path, best: undefined, next: undefined, user: 'fable6', game: 'g1', ahead: [], ...more });
+    const at = (fen: string, path: string, more?: Partial<BoardPosition>): BoardPosition => ({ fen, path, best: undefined, next: undefined, user: 'fable6', game: 'g1', ahead: [], last: null, ...more });
     const log: unknown[] = [];
     let here: BoardPosition, front = 1;
     const board: PanelBoard = { tab: 1, read: async () => (log.push('read'), here), play: async (...line) => void log.push(['play', ...line]) };
@@ -858,7 +882,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     const done = async (p: Promise<ExplainGot | null>) => { const got = await p; await got?.ahead; return got!; }; // the request, then its build ahead
     // the board's next game move unless one is typed; neither is an error, and the next request still runs
     here = at(start, '');
-    await assert.rejects(explain(), /No next game move here/);
+    await assert.rejects(explain(), /No move to explain here/);
     here = at(start, '', { next: 'e4' });
     const heard: BoardPosition[] = [], first = await done(explain({}, { onSheet: (rows, lines, b) => heard.push(b) }));
     assert.deepEqual([first.result.rows.map(r => r.move), first.result.text, first.saved, first.again, first.b, heard],
@@ -874,6 +898,22 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     const again = await done(explain({ move: 'Nf6', depth: true, model: 'm2', again: saved.again }));
     assert.deepEqual([again.result.rows.map(r => r.move), again.result.text, again.saved, again.again, again.b, asked],
       [['a3', 'e4'], 'Answer 3.', false, null, { ...saved.b, user: 'other_user' }, ['m1', 'm1', 'm1']]);
+    // where the line ends, the move that led there is explained, from the position it was played in and with that
+    // position's best move: its board, its key and nothing built ahead. A typed move is still one from here, and a next
+    // game move still comes first
+    const before = { fen: start, path: '', best: 'd2d4', next: 'h3' }, afterH3 = 'rnbqkbnr/pppppppp/8/8/8/7P/PPPPPPP1/RNBQKBNR b KQkq - 0 1';
+    here = at(afterH3, 'hh', { best: 'e7e5', last: before });
+    const own = await done(explain());
+    assert.deepEqual([own.result.rows.map(r => r.move), own.b.fen, own.b.path, own.b.best, own.saved], [['d4', 'h3'], start, '', 'd2d4', false]);
+    here = at(start, '', { best: 'd2d4', next: 'h3' }); // back at the position, the same question: the same answer
+    assert.equal((await done(explain())).saved, true);
+    // no best there, as chrome.scripting passes it on (JSON: no key): never the best move of the position on the board
+    here = JSON.parse(JSON.stringify(at(afterH3, 'hh', { best: 'e7e5', last: { ...before, best: undefined, next: 'h4' } })));
+    assert.deepEqual((await done(explain())).result.rows.map(r => r.move), ['a3', 'h4']);
+    here = at(afterH3, 'hh', { last: before });
+    assert.equal((await done(explain({ move: 'e5' }))).b.fen, afterH3);
+    here = at(afterE4, 'aa', { next: 'c5', last: { ...before, next: 'e4' } });
+    assert.deepEqual((await done(explain())).b, here);
     // the next move's sheet is built once the request is over (a step forward then searches nothing), but only while
     // the board is on its line in the tab in front, and never once another request has started
     const from = (move: string) => at(start, '', { next: 'h4', ahead: [{ fen: afterE5, path: 'aabb', next: move }] });
@@ -948,7 +988,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     const llm: Llm = async (system, facts) => (system === PICKER ? '[]' : system === PROPOSER ? proposer : (events.push('llm'), written.push(facts as ExplainerSheet), reply()));
     const door = (version = '0.81', store: Store = storage) => panelRequests({ storage: store, version, engines: async () => (events.push('engines'), eng), activeBoard: async () => null });
     const requests = door(), m1 = { move: '', depth: false, model: 'm1' };
-    const at = (n: number, more?: Partial<BoardPosition>): BoardPosition => ({ ...spots[n], best: undefined, user: 'fable6', game: 'g1', ahead: [], ...more });
+    const at = (n: number, more?: Partial<BoardPosition>): BoardPosition => ({ ...spots[n], best: undefined, user: 'fable6', game: 'g1', ahead: [], last: null, ...more });
     const count = (e: string) => events.filter(x => x === e).length;
     // one Explain request: [its text, whether it is a saved answer, times lichess was asked, searches run, answers written]
     const explain = async (b: BoardPosition, ask: ExplainAsk = {}, r = requests): Promise<[text: string, saved: boolean, lichess: number, searches: number, written: number]> => {
@@ -1083,6 +1123,11 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
       here = at(0, { game: 'better' });
       assert.deepEqual((await requests.explain(board, llm, { ...m1, model: 'kept', move: 'Nc3' }))!.result.rows.map(r => r.move), ['Nc3', 'a3']);
       await ask(at(1, { game: 'better' }));
+      assert.deepEqual(written.at(-1)!.recent_reasons, [{ move: '1. Nc3', said: `Reason ${said - 1}.`, ideas: [] }]);
+      // the same move played on the board instead of typed: the same reason, under the position it was played in
+      const { fen, path } = spots[0];
+      await ask({ ...at(1, { game: 'tried' }), path: 'zz', next: undefined, last: { fen, path, best: undefined, next: 'Nc3' } });
+      await ask(at(1, { game: 'tried' }));
       assert.deepEqual(written.at(-1)!.recent_reasons, [{ move: '1. Nc3', said: `Reason ${said - 1}.`, ideas: [] }]);
     }
     // at most 50 games, the oldest dropped first

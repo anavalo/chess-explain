@@ -32,8 +32,8 @@ good, the product says so instead of manufacturing a reason. There is no server 
 
 - A Chrome side panel next to a lichess analysis board, study, or finished game.
 - The user steps to a position, clicks **Explain**, and waits about half a minute while the engines run.
-- By default the panel compares lichess's top engine move with the next game move. The user can type
-  another move to compare with instead.
+- By default the panel compares lichess's top engine move with the next game move. The user can play
+  another move on the board, or type one, to compare with instead.
 - Moves in the answer are links that play their line on the lichess board.
 - **Positional depth** is an optional switch that adds board-checked positional ideas at the cost of one
   more model call.

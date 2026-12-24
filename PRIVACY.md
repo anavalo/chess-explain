@@ -9,7 +9,8 @@ own, collects no analytics, and its developer receives no data from it.
 
 When you click **Explain**, the extension reads from the lichess tab you have open:
 
-- the position on the board (FEN), lichess's top engine move, and the next move of the game;
+- the position on the board (FEN), lichess's top engine move, the next move of the game,
+  and the last move played with the position before it;
 - your lichess username, as shown on the page.
 
 It reads nothing from other sites, and nothing from lichess until you click **Explain**.

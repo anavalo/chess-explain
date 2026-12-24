@@ -9,7 +9,7 @@ The engine facts about one position and two candidate moves that the explainer i
 _Avoid_: facts block, sheet JSON
 
 **Compared move**:
-The move an Explain request asks about: the next move of the game, or one the user types.
+The move an Explain request asks about: one the user types; else the next move of the game; else, where the line on the board ends, the move that led there.
 _Avoid_: played move (it may never have been played), asked move
 
 **Better move**:

@@ -63,8 +63,8 @@ prefers one move over another, and what plan its best line follows.
 **Permission justifications:**
 - `sidePanel`: the extension's whole interface is a side panel next to the lichess board.
 - `scripting`: when the user clicks Explain or Find plan, reads the position, lichess's engine move, the
-  next game move and the username from the open lichess tab; plays a line the user clicks and draws the
-  plan's arrow and circles on that board.
+  next game move, the last move played and the username from the open lichess tab; plays a line the user
+  clicks and draws the plan's arrow and circles on that board.
 - `storage`: stores the user's Anthropic API key locally (`chrome.storage.local`, not synced).
 - Host permission `https://lichess.org/*`: needed to read the board from lichess tabs and to call
   lichess's public API for the fair-play check (is the user playing a game right now).

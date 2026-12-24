@@ -5,6 +5,7 @@
 // readPage, playLine and showShapes run inside the lichess tab. chrome.scripting sends each one as source text, the
 // text esbuild wrote into the bundle, so each must stand alone there: no name from this file and no helper of the
 // build may appear in its body (test.ts builds the bundle and runs each one from that text).
+import { NODES } from './explain.ts';
 
 /** One of the same side's next turns on the line (see readPage). */
 export interface AheadSpot { fen: string; path: string; next: string }
@@ -16,12 +17,13 @@ export interface BoardPosition {
   next: string | undefined;
   user: string | undefined;
   ahead: AheadSpot[];
+  last: (AheadSpot & { best: string | undefined }) | null;
   game: string | null;
 }
 /** A chessground shape: an arrow (orig to dest) or a circle (orig only). */
 export interface Shape { orig: string; dest?: string; brush: string }
 /** Runs `func` in one lichess page with `args` and resolves to its result (see lichessBoard). */
-export type Run = <Args extends (string | string[] | Shape[] | null)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
+export type Run = <Args extends (string | number | string[] | Shape[] | null)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
 /** What lichessBoard() returns. */
 export interface LichessBoard {
   read(): Promise<BoardPosition>;
@@ -33,10 +35,11 @@ export interface LichessBoard {
 export type TabBoard = LichessBoard & { tab: number };
 
 // lichess's page, as the functions below read it
-interface TreeNode { id: string; fen: string; san?: string; children?: TreeNode[]; ceval?: { pvs?: { moves: string | string[] }[] } }
+interface TreeNode { id: string; fen: string; san?: string; children?: TreeNode[]; ceval?: { nodes?: number; pvs?: { moves: string | string[] }[] } }
 interface Chessground { setAutoShapes: (shapes: Shape[]) => void; chessExplainWrapped?: boolean }
 interface AnalysisCtrl {
   node: TreeNode;
+  nodeList?: TreeNode[]; // from the first position to `node`
   path: string;
   study?: { relay?: object; data?: { chapter?: { id: string } } };
   ongoing?: boolean | null;
@@ -59,31 +62,40 @@ declare global {
 
 /** In the lichess tab: the board's position, or {error}. `best` is lichess's top engine move, set only while lichess
     shows its engine's lines; `next` is the next game move. `ahead`: the same side's next two turns on the line
-    (two and four plies on), each {fen, path, next} as above, those with no next move left out. `game`: the study chapter's id, or the game's (null
+    (two and four plies on), each {fen, path, next} as above, those with no next move left out. `last`: the position
+    before the move that led here, with that move as its `next` (null at the first position); its `best` only from a
+    lichess search of at least `minNodes`: that search stopped when the move was played, maybe after a moment, and a
+    named best is explained as the better move whatever it scores. `game`: the study chapter's id, or the game's (null
     on a board that is no game, which lichess calls 'synthetic').
     The rule: where lichess allows its engine, and also in a study where it does not (computer analysis turned off,
     or an interactive lesson). Never with a game in progress or in a broadcast. Fails closed when any of that cannot
     be read. */
-function readPage(): BoardPosition | { error: string } {
+function readPage(minNodes: number): BoardPosition | { error: string } {
   const ctrl = window.site?.analysis;
   if (!ctrl?.node) return { error: 'Open a lichess analysis board or study.' };
   const study = ctrl.study && ctrl.ongoing === false && !ctrl.study.relay;
   if (!ctrl.isCevalAllowed?.() && !study)
     return { error: 'Lichess does not allow its engine here (a game in progress, or a broadcast).' };
-  const moves = ctrl.cevalEnabled?.() ? ctrl.node.ceval?.pvs?.[0]?.moves : undefined;
+  const engineOn = ctrl.cevalEnabled?.();
+  const best = (n: TreeNode) => {
+    const moves = engineOn ? n.ceval?.pvs?.[0]?.moves : undefined;
+    return typeof moves === 'string' ? moves.split(' ')[0] : moves?.[0];
+  };
   const ahead: AheadSpot[] = [];
   for (let n: TreeNode | undefined = ctrl.node, path = ctrl.path, i = 1; i <= 4 && (n = n.children?.[0]); i++) {
     path += n.id;
     if (i % 2 === 0 && n.children?.[0]) ahead.push({ fen: n.fen, path, next: n.children[0].san! });
   }
+  const { id, san } = ctrl.node, before = ctrl.nodeList?.at(-2);
   const game = ctrl.study ? ctrl.study.data?.chapter?.id : ctrl.data?.game?.id;
   return {
     fen: ctrl.node.fen,
     path: ctrl.path,
-    best: typeof moves === 'string' ? moves.split(' ')[0] : moves?.[0],
+    best: best(ctrl.node),
     next: ctrl.node.children?.[0]?.san,
     user: document.querySelector('#user_tag')?.textContent.trim(),
     ahead,
+    last: before && san ? { fen: before.fen, path: ctrl.path.slice(0, -id.length), best: (before.ceval?.nodes ?? 0) >= minNodes ? best(before) : undefined, next: san } : null,
     game: game && game !== 'synthetic' ? game : null,
   };
 }
@@ -139,7 +151,7 @@ function showShapes(fen: string | null, shapes: Shape[] | null) {
 
 /** The lichess board behind `run(func, args)`, which runs a function in one lichess page and resolves to its result:
     inTab() in the extension, a direct call on a fake page in the tests.
-    - read(): {fen, path, best, next, user, ahead, game}; throws, with the reason worded for the user, where there is no analysis
+    - read(): {fen, path, best, next, user, ahead, last, game}; throws, with the reason worded for the user, where there is no analysis
       board or the rule (see readPage) says no. The one place that rule is decided.
     - play(fen, path, ucis): plays a line from a position a read returned, or with no moves only goes there; throws
       when the board cannot get back there.
@@ -147,7 +159,7 @@ function showShapes(fen: string | null, shapes: Shape[] | null) {
 export function lichessBoard(run: Run): LichessBoard {
   return {
     async read() {
-      const b = await run(readPage, []);
+      const b = await run(readPage, [NODES]);
       if (!b || 'error' in b) throw new Error(b?.error ?? 'Could not read the lichess board.');
       return b;
     },

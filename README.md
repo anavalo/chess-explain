@@ -43,8 +43,8 @@ browser for Anthropic (the explanation) and lichess (the fair-play check).
 
 ## How it works
 
-1. The side panel reads the position, lichess's top engine move, and the next game move from the
-   lichess analysis board you have open.
+1. The side panel reads the position, lichess's top engine move, and the next game move (or, where the
+   line ends, the move just played) from the lichess analysis board you have open.
 2. **Stockfish 19** (the WebAssembly "lite" build, one copy per move, so both lines are searched at
    once) analyses both moves: the evaluation after every move of each line, captures, checks, new
    attacks, pins, trapped pieces, and what the opponent threatens (a null-move search: "what would you
@@ -126,9 +126,10 @@ You need Chrome (or another Chromium-based browser) and an
 
 Open a game or position on lichess's analysis board, step to the position where you want an
 explanation, and click **Explain**. By default it compares the engine's top move with the move played
-next in the game; type a move in the box to compare with that instead. With lichess's engine on, the
-top move is lichess's; with it off, the extension's own Stockfish picks it. Click a move in the
-answer to play its line on the board, up to that move.
+next in the game. To ask about a move of your own, play it on the board and click **Explain**, or type
+it in the box. (A move that already has moves after it on the board must be typed, one position
+earlier.) With lichess's engine on, the top move is lichess's; with it off, the extension's own
+Stockfish picks it. Click a move in the answer to play its line on the board, up to that move.
 
 For a plan instead, switch to the **Plan** tab and click **Find plan**. It needs no move to compare
 with and works with lichess's engine off.

@@ -357,14 +357,16 @@ function gameReasons(storage: Store) {
     not in a game it reaches no storage, no engine and no LLM. One request at a time: one asked for while another runs
     resolves to null and does nothing. `onStep` hears each stage's name.
     - explain(board, llm, {move, depth, model, again}, {onStep, onSheet, onText}): explains `move`, or the board's next
-      game move when `move` is empty (neither: throws). A saved answer is served when there is one (see savedAnswers):
-      no engine, no LLM. Else explainMove() runs on the sheets' get(), with the reasons given for earlier moves of the
+      game move when `move` is empty, or where the line ends the move that led there: one the user just played on the
+      board, a wrong try in a lesson, a game's last move (none of these: throws). A saved answer is served when there
+      is one (see savedAnswers): no engine, no LLM. Else explainMove() runs on the sheets' get(), with the reasons given for earlier moves of the
       board's line in its game (see gameReasons); `onSheet(rows, lines, b)` hears the rows and lines once the sheet is
       built, `onText` the answer as it is written; the fresh answer is saved and its reason kept (a failed save is
       logged and never loses the answer). `again` is an earlier call's `again`: that request asked afresh, on the
       position it was first asked for, by the user the board shows now.
       Resolves to {result, saved, b, again, ahead}: a saved result's note says so, and `again` (null unless saved)
-      asks it afresh; b is the position explained; `ahead` resolves once the build ahead is over.
+      asks it afresh; b is the position explained (the one before the move on the board, when that move was
+      explained); `ahead` resolves once the build ahead is over.
       Then, with the request over, the sheets of the next game moves on b's line (b.ahead) are built, so a step forward
       answers without waiting for the engines: only while the board is still on b's line in the tab in front (it is
       read again: its page rule), and never once another request has started. Fail closed: an error builds nothing.
@@ -398,9 +400,12 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       const got = await one(async () => {
         // the board is read either way, so its page rule and the logged-in user are the current ones
         const now = await board.read();
+        // where the line ends, the move that led here is asked about, in the position it was played in; its `best` is
+        // named, since a missing one is no key at all once chrome has passed it on, and this position's is no move there
+        const at = !move && !now.next && now.last ? { ...now, ...now.last, best: now.last.best } : now;
         // move! : checked on the next line
-        const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: now, move: (move || now.next)!, depth, model };
-        if (!asked.move) throw new Error('No next game move here. Type a move to compare with.');
+        const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: at, move: (move || at.next)!, depth, model };
+        if (!asked.move) throw new Error('No move to explain here. Play one on the board, or type one to compare with.');
         const { b } = asked, req = { fen: b.fen, move: asked.move, best: b.best, depth: asked.depth, model: asked.model };
         await fairPlay(b.user, onStep);
         const saved = !again && await answers.find(req);
