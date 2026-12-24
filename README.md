@@ -85,7 +85,7 @@ On 39 positions from Silman's *How to Reassess Your Chess*, this took Opus from 
 Sometimes there is no blunder to explain, only a position and the question of what to do with it. The
 **Plan** tab answers that for the side to move.
 
-![A plan for Black next to a lichess study, with its target squares marked on the board](store/screenshot-plan.png)
+![A plan for White next to the lichess board, with its first move and target squares marked](store/screenshot-plan.png)
 
 1. **Stockfish 19** finds the best move and its line, with the same labels as above, and what the
    opponent threatens.
@@ -155,11 +155,12 @@ call that writes the answer sends about 6,100 tokens, 4,300 of them the system p
 cents. The model's thinking comes on top and was not measured; each 1,000 thinking tokens adds about 2 cents
 to a call. So an explanation costs about 5 to 10 cents with positional depth, and about 3 to 6 without it.
 The call that picks the rule line comes on top: it sends the list of rules, about 6,000 tokens, and the fact
-sheet, and was not measured.
+sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before thinking, and less
+while the prompt is still cached; it was not measured.
 
 The default setting splits the work: Fable 5.2 makes the ideas call (the positional ideas, or the plan
-ideas), Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
-million output tokens) and takes longer, and only the ideas call pays that. At the token counts above the
+ideas) and picks the rule line, Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
+million output tokens) and takes longer, and only those two calls pay that. At the token counts above the
 ideas call then costs about 3 cents instead of 1.5, before thinking; the cost per explanation was not
 measured. With Opus 5.5 as the writer, on 126 positions from three chess books, this setting gave the book's reason more
 often than Opus 5.5 making both calls, with no rise in false claims; its answers ran a little longer. Opus 5.6 was

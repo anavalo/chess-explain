@@ -19,38 +19,56 @@ Explains why lichess's engine move is better. Stockfish runs in the browser.
 Lichess shows you the engine's best move. chess-explain tells you why that move, and not the one you
 played.
 
-Open a game or a study on lichess's analysis board, step to a position and click Explain. The side
-panel compares the engine's top move with the move played in the game (or any move you type), and
-explains the difference in plain language: the tactic that refutes the played move, the threat it
-ignored, or the positional reason one move is better. Click a move in the answer to play its line on
-the board.
+Open a finished game, a study or the analysis board on lichess, and click the chess-explain icon in the
+Chrome toolbar. Go to the position just before the move you want explained and click Explain. The panel
+compares the engine's top move with the next move of the game, or with a move of your own: play it on the
+board, or type it. You get a short answer in plain language: the tactic that refutes the move, the threat
+it ignored, or the positional reason the other move is better.
 
-No blunder to explain, only a position? The Plan tab finds a plan for the side to move: a goal, two or
-three steps with the engine's moves, and why it works. The first move and the squares the plan aims at
-are drawn on the board.
+An explanation ends with something to take to your next game: a thinking habit or a rule of thumb, and
+how it applies on this board. When the two moves are about equally good, it says so instead of making up
+a reason.
+
+Click a blue move in the answer to play its line on the lichess board. "Back to position" takes you back.
+
+No mistake to explain, only a position? The Plan tab finds a plan for the side to move: a goal, a few
+steps with the engine's moves, and why it works. The first move and the squares the plan aims at are
+drawn on the board.
 
 How it works:
 - Stockfish 19 runs in your browser and analyses the moves: the evaluation after every move of each
   line, captures, checks, attacks, trapped pieces and the opponent's threats.
-- Stockfish 15's classical evaluation terms (mobility, king safety, pawn structure, ...) explain the
-  positional part.
-- Claude turns those engine facts into a short explanation, without inventing moves. For a plan, and
-  with the Positional depth switch on, it first proposes positional ideas; the extension checks each
-  one on the board and drops those that do not hold.
+- An older version, Stockfish 15, scores things a player can name, such as king safety, mobility and pawn
+  structure. That helps to explain the positional part.
+- Claude, Anthropic's AI, puts those facts into words. For a plan, and for an explanation with Positional
+  depth on (it is on by default; off is faster and cheaper), it first suggests positional ideas. The
+  extension checks each idea on the board and drops those that do not hold.
 
-You need your own Anthropic API key. It stays in your browser and is sent only to Anthropic.
+What you need:
+- A lichess account, logged in.
+- Your own Anthropic API key. This is a paid access code, billed separately from a Claude subscription.
+  Anthropic charges you for each answer: by our estimate often 10 cents or more with the default model
+  setting, and less with the lowest-cost one. The key is saved only in this browser and sent only to
+  Anthropic.
 
-Fair play: chess-explain works where lichess itself allows its engine, and in studies where it is
-turned off. It never works with a game in progress, and before every explanation and every plan it
-asks lichess whether you are playing a game. If you are, it refuses.
+Good to know:
+- The position, the moves and the engine's analysis are sent to Anthropic to write the answer.
+- The answers are written by AI from the engine's facts. They can still be wrong, or miss the deeper reason.
+- Standard chess only, no variants. Answers are in English.
+
+Fair play: chess-explain does not help you during a game. Before every explanation and every plan it asks
+lichess whether you are playing one, correspondence games included. If you are, or if it cannot check, it
+refuses. It works where lichess allows its own engine, and also in studies whose author turned that
+engine off.
 
 Free and open source (GPL-3.0): https://github.com/anavalo/chess-explain
 
 If it helps you, you can support it on Ko-fi: https://ko-fi.com/anavalo
 
-**Screenshots:** at least one, 1280×800 or 640×400: the side panel next to a lichess analysis board,
-showing an explanation (`screenshot.png`), and one showing a plan (`screenshot-plan.png` is 1893×918:
-resize or retake it at 1280×800 for the store).
+chess-explain is not affiliated with lichess, Stockfish or Anthropic.
+
+**Screenshots:** both 1280×800, in this order: an explanation (`screenshot.png`) and a plan
+(`screenshot-plan.png`).
 
 **Small promo tile** (optional): 440×280.
 
@@ -63,9 +81,11 @@ prefers one move over another, and what plan its best line follows.
 **Permission justifications:**
 - `sidePanel`: the extension's whole interface is a side panel next to the lichess board.
 - `scripting`: when the user clicks Explain or Find plan, reads the position, lichess's engine move, the
-  next game move, the last move played and the username from the open lichess tab; plays a line the user
-  clicks and draws the plan's arrow and circles on that board.
-- `storage`: stores the user's Anthropic API key locally (`chrome.storage.local`, not synced).
+  last move played, the next few moves of the line, the id of the game or study chapter and the username
+  from the open lichess tab. After an explanation, reads the board again to prepare the next moves. Plays a
+  line the user clicks, draws the plan's arrow and circles on that board, and clears them.
+- `storage`: stores, on this computer only (`chrome.storage.local`, not synced), the user's Anthropic API
+  key, their settings, their recent answers, and short notes on the reasons already given in recent games.
 - Host permission `https://lichess.org/*`: needed to read the board from lichess tabs and to call
   lichess's public API for the fair-play check (is the user playing a game right now).
 
@@ -74,8 +94,9 @@ prefers one move over another, and what plan its best line follows.
 **Data usage:**
 - Authentication information: the user's Anthropic API key, stored locally and sent only to
   api.anthropic.com.
-- Website content: the chess position and moves on the lichess page, sent to Anthropic to write the
-  explanation or the plan; the lichess username, sent to lichess for the fair-play check.
+- Website content: the chess position and moves on the lichess page, with the Stockfish analysis of them
+  and short reasons from earlier answers in the same game, sent to Anthropic to write the explanation or
+  the plan; the lichess username, sent only to lichess for the fair-play check.
 
 Certify all three: data is not sold to third parties, not used or transferred for purposes unrelated to
 the single purpose, and not used to determine creditworthiness or for lending.
