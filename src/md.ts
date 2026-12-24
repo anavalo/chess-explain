@@ -1,9 +1,12 @@
 // Minimal markdown for the model's answers: paragraphs, - / 1. lists, # headings, **bold**, *italic*, `code`.
-// HTML is escaped first, so the only tags in the output are the ones added here.
+// HTML is escaped first, so the only tags in the output are the ones added here. The closing line (see closing.ts) is a
+// paragraph of its own, class "closing", its leads in bold however they were written.
 import { linePlies } from './explain.ts';
 import type { LinePly } from './explain.ts';
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+const CLOSING = /^\**(?:Next time|Rule(?: bent)?)\**:/, LEAD = /^\**(Next time|Rule(?: bent)?|Here)\**:\**/;
 
 export function md(text: string): string {
   const esc = (s: string) => s.replace(/[&<>"']/g, c => ESC[c]);
@@ -14,7 +17,8 @@ export function md(text: string): string {
   const html: string[] = [];
   let para: string[] = [], list: { tag: 'ul' | 'ol'; items: string[] } | null = null;
   const flush = () => {
-    if (para.length) html.push(`<p>${para.map(inline).join('<br>')}</p>`);
+    if (CLOSING.test(para[0])) html.push(`<p class="closing">${para.map(l => inline(l.replace(/^\*\*([^*]+)\*\*$/, '$1').replace(LEAD, '**$1:**'))).join('<br>')}</p>`);
+    else if (para.length) html.push(`<p>${para.map(inline).join('<br>')}</p>`);
     if (list) html.push(`<${list.tag}>${list.items.map(i => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`);
     para = [];
     list = null;
@@ -23,6 +27,7 @@ export function md(text: string): string {
     const item = line.match(/^\s*(?:([-*•])|\d+[.)])\s+(.*)$/);
     const heading = line.match(/^#{1,6}\s+(.*)$/);
     if (!line.trim()) flush();
+    else if (CLOSING.test(line)) { flush(); para.push(line); }
     else if (heading) { flush(); html.push(`<h3>${inline(heading[1])}</h3>`); }
     else if (item) {
       const tag = item[1] ? 'ul' : 'ol';
@@ -45,7 +50,8 @@ type Ply = Pick<LinePly, 'no' | 'san'>;
 
 /** Marks the numbered variations in md() output ("14...Rfe8 15.Nbd2 Ne7"): each move becomes a link whose data-line
     holds the SAN moves from the explained position through it. `lines` are line_with_evals strings from that position.
-    A move is linked only when the lines give it one history. */
+    A move is linked only when the lines give it one history; the moves after it in its run count too (both lines may
+    hold 12...Qa8, only one 12...Qa8 13.Qc2). */
 export function linkMoves(html: string, lines: string[]): string {
   // every line as [{no, san}]; a "Why X fails:" line branches off its main line at its first move, or goes on from its
   // end when the main line stops before that move
@@ -54,12 +60,19 @@ export function linkMoves(html: string, lines: string[]): string {
     return [main, ...whys.map(w => { const at = main.findIndex(m => m.no === w[0]?.no); return [...main.slice(0, at < 0 ? main.length : at), ...w]; })];
   });
   return html.replace(RUN, run => {
-    let at: [Ply[], number][] = []; // [line, index] pairs the previous move of this run can be
-    return run.replace(TOKEN, (tok: string, no: string | undefined, san: string) => {
+    const at: [Ply[], number][][] = []; // per move of the run, the [line, index] pairs it can be
+    for (const [, no, san] of run.matchAll(TOKEN)) {
       const fits = (v: Ply[], i: number) => v[i] && v[i].san === san.replace(/[+#]/g, '') && (!no || v[i].no === no);
-      const next = at.map(([v, i]): [Ply[], number] => [v, i + 1]).filter(([v, i]) => fits(v, i));
-      at = next.length || !no ? next : vars.flatMap(v => v.map((_, i): [Ply[], number] => [v, i])).filter(([v, i]) => fits(v, i));
-      const found = new Set(at.map(([v, i]) => v.slice(0, i + 1).map(m => m.san).join(' ')));
+      const next = (at.at(-1) ?? []).map(([v, i]): [Ply[], number] => [v, i + 1]).filter(([v, i]) => fits(v, i));
+      at.push(next.length || !no ? next : vars.flatMap(v => v.map((_, i): [Ply[], number] => [v, i])).filter(([v, i]) => fits(v, i)));
+    }
+    for (let k = at.length - 2; k >= 0; k--) {
+      const on = at[k].filter(([v, i]) => at[k + 1].some(([w, j]) => w === v && j === i + 1));
+      if (on.length) at[k] = on; // else the next move starts a new variation
+    }
+    let k = 0;
+    return run.replace(TOKEN, tok => {
+      const found = new Set(at[k++].map(([v, i]) => v.slice(0, i + 1).map(m => m.san).join(' ')));
       return found.size === 1 ? `<a href="#" data-line="${[...found][0]}">${tok}</a>` : tok;
     });
   });

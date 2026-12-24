@@ -129,7 +129,8 @@ explanation, and click **Explain**. By default it compares the engine's top move
 next in the game. To ask about a move of your own, play it on the board and click **Explain**, or type
 it in the box. (A move that already has moves after it on the board must be typed, one position
 earlier.) With lichess's engine on, the top move is lichess's; with it off, the extension's own
-Stockfish picks it. Click a move in the answer to play its line on the board, up to that move.
+Stockfish picks it. Click a move in the answer to play its line on the board, up to that move. **Back to
+position**, above the moves, returns to the explained position.
 
 For a plan instead, switch to the **Plan** tab and click **Find plan**. It needs no move to compare
 with and works with lichess's engine off.

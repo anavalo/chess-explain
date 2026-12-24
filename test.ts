@@ -37,6 +37,14 @@ assert.equal(md('Terms:\n- **Material** +0.5\n- Mobility'),
 assert.equal(md('1. f3\n2. Bc7'), '<ol><li>f3</li><li>Bc7</li></ol>');
 assert.equal(md('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>');
 assert.equal(md('Qxh2# and 2*3'), '<p>Qxh2# and 2*3</p>');
+// the closing line is a paragraph of its own, its leads in bold whether the model wrote them so or not; elsewhere they are text
+assert.equal(md('c6 holds.\nNext time: look first.\nHere: Bc7.'),
+  '<p>c6 holds.</p><p class="closing"><strong>Next time:</strong> look first.<br><strong>Here:</strong> Bc7.</p>');
+assert.equal(md('**Rule:** trade.\n**Here**: Bxf6.\n\n**Also good:** a4'),
+  '<p class="closing"><strong>Rule:</strong> trade.<br><strong>Here:</strong> Bxf6.</p><p><strong>Also good:</strong> a4</p>');
+assert.equal(md('Rule bent: never.\nHere: now.'), '<p class="closing"><strong>Rule bent:</strong> never.<br><strong>Here:</strong> now.</p>');
+assert.equal(md('**Next time: look first.**'), '<p class="closing"><strong>Next time:</strong> look first.</p>'); // all of it in bold
+assert.equal(md('Here: the rook. Rule: none'), '<p>Here: the rook. Rule: none</p>');
 
 // move links: each numbered variation links to its line at that move; a "Why" line keeps its main line's moves
 // before it; a move with two possible histories (1...Kd8) or no move number before it (Kd2) is not linked
@@ -48,6 +56,9 @@ assert.deepEqual(links(linkMoves(md('1.Ra7 Kd8 2.Kd2+ wins.\n\n1...Kd8 and Kd2. 
 // a "Why" line that starts past its main line's end (prepares.follow_up_fails under the at-once line) goes on from it
 assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 Nc6', ['1. you e4 (+0.3) 1... opp e5 (+0.3)\nWhy 2.Nf3 fails: 2. you Nf3 (+0.1) 2... opp Nc6 (+0.1)'])),
   ['1.e4: e4', 'e5: e4 e5', '2.Nf3: e4 e5 Nf3', 'Nc6: e4 e5 Nf3 Nc6']);
+// two lines may hold the same move: the later moves of its run say which one is meant (1.e4 e5 2.Nf3 fits only the first)
+assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 and 1...e5 2.Nc3, not 1...e5.', ['1. you e4 (+0.3) 1... opp e5 (+0.3) 2. you Nf3 (+0.3)', '1. you d4 (+0.3) 1... opp e5 (+0.3) 2. you Nc3 (+0.1)'])),
+  ['1.e4: e4', 'e5: e4 e5', '2.Nf3: e4 e5 Nf3', '1...e5: d4 e5', '2.Nc3: d4 e5 Nc3']);
 // explainer prompt: the legend, then the rules with rule 15 and the two-move size words; the legend the judge sees holds no rules
 assert.ok(systemFor().startsWith(LEGEND) && systemFor().includes('Next time:'));
 assert.ok(systemFor().includes('"loses less"') && !systemFor().includes('more than that "winning"'));
@@ -1195,8 +1206,9 @@ try {
   assert.deepEqual(r.result.rows.map(m => m.move), ['c4', 'dxc5']);
   // compared move == lichess's move: lichess's move is still the one explained, against the best other move
   r = await ask(fen, 'c4', 'c3c4');
-  assert.equal(r.result.rows[0].move, 'c4');
   assert.notEqual(r.result.rows[1].move, 'c4');
+  assert.deepEqual(r.result.rows.map(m => [m.kind, m.label]), [['best', 'compared, and best'], ['also', 'next best']]); // nothing marked worse
+  assert.equal(r.result.rows[0].move, 'c4');
 
   // regression positions: the facts must carry the point a good answer makes
   r = await ask('1r3rk1/p1p2ppp/bb1q4/3p4/BP1Pn3/2P1B3/P4PPP/RN1QR1K1 b - - 4 16', 'Bc4', 'c7c6');
@@ -1207,6 +1219,7 @@ try {
   r = await ask('r4rk1/p1p2pp1/1pnb1q1p/3p1b2/P2P4/1NP2N2/1P2BPPP/R2QR1K1 b - - 0 13', 'Rfe8', 'c6e7', { depth: true });
   assert.match(r.text, /about as good as/); // equal moves: no LLM call (no rule picker either), plain verdict, even with depth on
   assert.equal(r.result.equal, true); // and the panel offers Find plan
+  assert.deepEqual(r.result.rows.map(m => [m.kind, m.label]), [['best', 'engine move'], ['also', 'about as good']]); // neither is marked worse
   assert.deepEqual([calls, r.concepts, r.read], [[], null, undefined]);
   assert.deepEqual([r.result.rows.map(m => m.move), r.result.lines, r.result.note], [['Ne7', 'Rfe8'], [], null]);
   assert.deepEqual(Object.keys(r.facts), ['fen', 'side_to_move', 'played', 'alternative', 'latest_sf_gap']); // stops at the scores

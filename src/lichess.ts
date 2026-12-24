@@ -108,7 +108,7 @@ function playLine(fen: string, path: string, ucis: string[]): string | undefined
   const ctrl = window.site?.analysis;
   if (!ctrl?.node) return 'Open a lichess analysis board or study to play the line on the board.';
   if (ctrl.node.fen !== fen) ctrl.userJumpIfCan(path);
-  if (ctrl.node.fen !== fen) return 'Could not go back to the explained position. Go there and click the move again.';
+  if (ctrl.node.fen !== fen) return 'Could not go back to the explained position. Go there and try again.';
   if (!ucis.length) return;
   const sound = window.site!.sound, move = sound?.move;
   let last: TreeNode[] | undefined;

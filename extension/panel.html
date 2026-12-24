@@ -1,87 +1,107 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
+<title>chess-explain</title>
 <style>
+  /* --accent: links, focus, the picked tab. --fill: filled buttons and a switch that is on, dark enough for white text in
+     both schemes. Red means one thing here: the worse move. */
   :root {
     color-scheme: light dark;
-    --bg: #fafaf9; --card: #fff; --text: #1c1917; --muted: #78716c; --border: #e7e5e4;
-    --accent: #2563eb; --good: #15803d; --good-bg: #f0fdf4; --bad: #b91c1c; --bad-bg: #fef2f2;
+    --bg: #fafaf9; --card: #fff; --text: #1c1917; --muted: #78716c; --border: #e7e5e4; --edge: #8c8580;
+    --accent: #2563eb; --fill: #2563eb; --good: #15803d; --good-bg: #f0fdf4; --bad: #b91c1c; --bad-bg: #fef2f2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1c1917; --card: #262220; --text: #e7e5e4; --muted: #a8a29e; --border: #3a3532;
+      --bg: #1c1917; --card: #292524; --text: #e7e5e4; --muted: #a8a29e; --border: #3a3532; --edge: #78716c;
       --accent: #60a5fa; --good: #4ade80; --good-bg: #14261b; --bad: #f87171; --bad-bg: #2c1717;
     }
   }
   * { box-sizing: border-box; }
-  body { font: 15px/1.6 system-ui, -apple-system, sans-serif; margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
-  h1 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
-  .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
-  form { display: flex; gap: 8px; margin-bottom: 16px; }
-  input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
-  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  button { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: wait; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
-  .moves { display: grid; gap: 6px; }
-  .move { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: 8px; font-weight: 600; }
+  [hidden] { display: none !important; }
+  body { font: 15px/1.5 system-ui, -apple-system, sans-serif; margin: 0; padding: 6px 16px 24px; background: var(--bg); color: var(--text); }
+  ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  small, .hint, .note { font-size: 13px; color: var(--muted); }
+  .hint { margin: 14px 0 0; }
+  .note { margin: 0; line-height: 1.45; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+  #view { display: flex; gap: 20px; }
+  #view label { cursor: pointer; }
+  #view input { position: absolute; opacity: 0; pointer-events: none; }
+  #view span { display: block; padding: 9px 0 8px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 14px; font-weight: 600; color: var(--muted); }
+  #view span:hover, #view input:checked + span { color: var(--text); }
+  #view input:checked + span { border-color: var(--accent); }
+  #view input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  form { display: flex; gap: 8px; margin: 0; }
+  form input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+  form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--fill); color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--fill) 88%, #000); }
+  /* one filled button a view: Save until there is a key, then Explain or Find plan */
+  .quiet, .no-key #go, .no-key #plan, body:not(.no-key) #key-form button { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+  .quiet:hover, .no-key #go:hover, .no-key #plan:hover, body:not(.no-key) #key-form button:hover { background: var(--card); }
+  .quiet { min-height: 34px; align-self: flex-start; }
+  .link, .link:hover { min-height: 0; padding: 0; border-radius: 4px; background: none; color: var(--accent); font-weight: 400; font-size: 13px; }
+  .link:hover, .note a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+  button[aria-disabled="true"]:not(.link) { background: var(--border); color: var(--muted); box-shadow: none; cursor: wait; }
+  .link[aria-disabled="true"] { color: var(--muted); cursor: wait; }
+  .icon, .icon:hover { display: grid; place-items: center; width: 30px; min-height: 30px; padding: 0; margin-right: -6px; background: transparent; color: var(--muted); }
+  .icon:hover, .icon[aria-expanded="true"] { background: var(--card); color: var(--text); }
+
+  .card { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  .settings { display: grid; gap: 18px; margin-bottom: 16px; }
+  .field { display: grid; gap: 8px; }
+  .field-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; font-weight: 600; }
+  #key-status { font-size: 13px; font-weight: 400; color: var(--muted); }
+  #key-status.ok { color: var(--good); }
+  .pick { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; font-size: 14px; cursor: pointer; }
+  .pick input { margin: 0; accent-color: var(--accent); translate: 0 1px; }
+  .pick small { grid-column: 2; }
+
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; cursor: pointer; }
+  .toggle input { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--edge); position: relative; cursor: pointer; transition: background .2s; }
+  .toggle input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .toggle input:checked { background: var(--fill); }
+  .toggle input:checked::before { transform: translateX(14px); }
+  #plan { width: 100%; }
+
+  .out { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .out:empty { display: none; }
+  .status { order: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } /* after the text: nothing moves when it goes */
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .moves { display: grid; gap: 4px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 2px; font-size: 13px; color: var(--muted); }
+  .head .link { flex: none; }
+  .move { display: flex; align-items: center; min-height: 34px; padding: 4px 10px; border-radius: 8px; background: var(--card); font-weight: 600; }
+  .move small { margin: 0 auto 0 8px; font-weight: 400; color: inherit; }
   .move.best { background: var(--good-bg); color: var(--good); }
   .move.compared { background: var(--bad-bg); color: var(--bad); }
-  .move small { font-weight: 400; opacity: .8; margin-right: auto; margin-left: 8px; }
-  .eval { font: 600 13px ui-monospace, monospace; }
+  .eval { font-size: 14px; font-variant-numeric: tabular-nums; }
   .answer:empty { display: none; } /* until the streamed answer's first words */
-  .answer p { margin: 0 0 .8em; }
-  .answer p:last-child { margin-bottom: 0; }
-  .answer h3 { font-size: 15px; margin: 1em 0 .4em; }
-  .answer ul, .answer ol { margin: 0 0 .8em; padding-left: 1.3em; }
-  .answer li { margin: .25em 0; }
-  .answer strong { color: var(--text); font-weight: 650; }
-  .answer a { color: var(--accent); text-decoration: none; }
-  .answer a:hover { text-decoration: underline; }
-  .answer code { font: 13px ui-monospace, monospace; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
-  .status { display: flex; align-items: center; gap: 10px; color: var(--muted); }
-  .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-  header h1 { margin: 0; }
-  .icon { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: transparent; color: var(--muted); border-radius: 8px; }
-  .icon:hover, .icon[aria-expanded="true"] { background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
-  .settings { display: grid; gap: 14px; margin-bottom: 16px; }
-  .settings[hidden] { display: none; }
-  .field { display: grid; gap: 8px; }
-  .field-head { display: flex; align-items: center; justify-content: space-between; }
-  .label { font: 600 12px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .pill { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
-  .pill.ok { background: var(--good-bg); color: var(--good); }
-  .settings form { margin: 0; }
-  .note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
-  .seg.stack { grid-template-columns: 1fr; }
-  .seg label { cursor: pointer; }
-  .seg input { position: absolute; opacity: 0; pointer-events: none; }
-  .seg span { display: grid; gap: 1px; padding: 7px 10px; border-radius: 7px; text-align: center; color: var(--muted); }
-  .seg b { font-size: 14px; font-weight: 600; }
-  .seg small { font-size: 12px; }
-  .seg input:checked + span { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / .1); }
-  .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-  #form { margin-bottom: 10px; }
-  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px; margin-bottom: 16px; cursor: pointer; }
-  .toggle span { display: grid; gap: 1px; }
-  .toggle b { font-size: 14px; font-weight: 600; }
-  .toggle small { font-size: 12px; color: var(--muted); }
-  .toggle input { appearance: none; flex: none; width: 36px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: var(--border); position: relative; cursor: pointer; transition: background .2s; }
-  .toggle input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .2s; }
-  .toggle input:checked { background: var(--accent); }
-  .toggle input:checked::before { transform: translateX(14px); }
-  .toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .toggle input:disabled { opacity: .6; cursor: wait; }
-  #view { margin: 8px 0 12px; }
-  #plan { width: 100%; margin-bottom: 16px; }
-  .plan-head { display: flex; align-items: center; justify-content: space-between; }
-  .again { margin-top: 8px; }
-  .error { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .answer > * { margin: 0 0 12px; }
+  .answer > :last-child { margin-bottom: 0; }
+  .answer h3 { font-size: 15px; }
+  .answer ul, .answer ol { padding-left: 1.3em; }
+  .answer li + li { margin-top: 6px; }
+  .answer strong { font-weight: 650; }
+  .answer a { padding: 2px 3px; margin: 0 -3px; border-radius: 4px; color: var(--accent); text-decoration: none; }
+  .answer a:hover, .answer a[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+  .answer a[aria-current] { box-shadow: inset 0 0 0 1px var(--accent); } /* the move on the board */
+  .answer code { font: 13px ui-monospace, monospace; }
+  .answer .closing { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .toggle input, .toggle input::before { transition: none; } }
 </style>
 <header>
-  <h1>chess-explain</h1>
+  <div id="view" role="radiogroup" aria-label="View">
+    <label><input type="radio" name="view" value="explain" autocomplete="off" checked><span>Explain</span></label>
+    <label><input type="radio" name="view" value="plan" autocomplete="off"><span>Plan</span></label>
+  </div>
   <button id="gear" class="icon" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>
@@ -90,38 +110,33 @@
 </header>
 <section id="settings" class="card settings" hidden>
   <div class="field">
-    <div class="field-head"><label class="label" for="key">Anthropic API key</label><span id="key-status" class="pill">not set</span></div>
+    <div class="field-head"><label for="key">Anthropic API key</label><span id="key-status">not set</span></div>
     <form id="key-form">
-      <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+      <input id="key" type="password" autocomplete="off" spellcheck="false">
       <button>Save</button>
     </form>
-    <p class="note">Kept in this browser only and sent only to Anthropic. About 3–6¢ an answer with Opus 5.6 and positional depth off; more with depth or Fable 5.2. Save an empty key to remove it.</p>
+    <p class="note">Stays in this browser and goes only to Anthropic. Save it empty to remove it. <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Get a key</a></p>
   </div>
-  <div class="field">
-    <span class="label" id="model-label">Model</span>
-    <div class="seg stack" role="radiogroup" aria-labelledby="model-label">
-      <label><input type="radio" name="model" value="claude-fable-5-2+claude-opus-5-6" autocomplete="off" checked><span><b>Fable 5.2 for the ideas, Opus 5.6 writes</b><small>Default</small></span></label>
-      <label><input type="radio" name="model" value="claude-opus-5-6" autocomplete="off"><span><b>Opus 5.6</b><small>Lowest cost</small></span></label>
-      <label><input type="radio" name="model" value="claude-fable-5-2" autocomplete="off"><span><b>Fable 5.2</b><small>Highest cost, slowest</small></span></label>
-    </div>
+  <div class="field" role="radiogroup" aria-labelledby="model-label">
+    <div class="field-head" id="model-label">Model</div>
+    <label class="pick"><input type="radio" name="model" value="claude-fable-5-2+claude-opus-5-6" autocomplete="off" checked>Fable 5.2 for the ideas, Opus 5.6 writes<small>Default</small></label>
+    <label class="pick"><input type="radio" name="model" value="claude-opus-5-6" autocomplete="off">Opus 5.6<small>Lowest cost: about 5–10¢ an answer, 3–6¢ without positional depth</small></label>
+    <label class="pick"><input type="radio" name="model" value="claude-fable-5-2" autocomplete="off">Fable 5.2<small>Highest cost, slowest</small></label>
   </div>
 </section>
-<div id="view" class="seg" role="radiogroup" aria-label="View">
-  <label><input type="radio" name="view" value="explain" autocomplete="off" checked><span><b>Explain</b></span></label>
-  <label><input type="radio" name="view" value="plan" autocomplete="off"><span><b>Plan</b></span></label>
-</div>
 <section data-view="explain">
-  <p class="hint">Why the engine's top move beats the next game move, or your own: play it on the board, or type it.</p>
   <form id="form">
-    <input id="move" placeholder="Compare with (default: next game move)" autocomplete="off">
+    <input id="move" placeholder="Move (optional)" aria-label="Move to compare with, optional" autocomplete="off" spellcheck="false">
     <button id="go">Explain</button>
   </form>
-  <label class="toggle"><span><b>Positional depth</b><small>Board-checked positional ideas · one more call</small></span><input id="deep" type="checkbox" role="switch" checked></label>
-  <div id="out-explain" aria-live="polite"></div>
+  <label class="toggle"><span>Positional depth <small>more ideas, slower, costs more</small></span><input id="deep" type="checkbox" role="switch" checked></label>
+  <div id="out-explain" class="out"></div>
+  <p class="hint">Why the engine's top move beats the next game move, or your own: play it on the board, or type it above.</p>
 </section>
 <section data-view="plan" hidden>
-  <p class="hint">The best plan for the side to move. Works with lichess's engine off.</p>
   <button id="plan" type="button">Find plan</button>
-  <div id="out-plan" aria-live="polite"></div>
+  <div id="out-plan" class="out"></div>
+  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board.</p>
 </section>
+<p id="said" class="sr" role="status"></p>
 <script type="module" src="panel.js"></script>

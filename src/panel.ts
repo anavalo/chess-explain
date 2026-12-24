@@ -38,6 +38,8 @@ async function showKeyStatus() {
   const status = document.getElementById('key-status')!;
   status.textContent = apiKey ? `saved …${apiKey.slice(-4)}` : 'not set';
   status.classList.toggle('ok', !!apiKey);
+  keyInput.placeholder = apiKey ? 'New key' : 'sk-ant-...';
+  document.body.classList.toggle('no-key', !apiKey);
   showSettings(!apiKey);
   return apiKey;
 }
@@ -67,12 +69,16 @@ settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name =
 const deep = document.querySelector<HTMLInputElement>('#deep')!;
 chrome.storage.local.get<{ deep?: boolean }>('deep').then(({ deep: on }) => (deep.checked = on !== false));
 deep.onchange = () => chrome.storage.local.set({ deep: deep.checked });
-// One request at a time: while one runs, every button that starts one is disabled, a saved answer's Ask again too.
+// One request at a time: while one runs, every button that starts one is off, a saved answer's Ask again too. Only
+// aria-disabled (run() ignores the click): a disabled button would lose the keyboard focus.
 let busy = false;
 const setBusy = (on: boolean) => {
   busy = on;
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#go, #plan, .again')) b.disabled = on;
+  for (const b of document.querySelectorAll('#go, #plan, .again')) b.setAttribute('aria-disabled', String(on));
 };
+// what a screen reader hears: each stage once, then that the result is there (never the seconds or the streamed text)
+const say = (text: string) => { document.getElementById('said')!.textContent = text; };
+const moveBox = document.querySelector<HTMLInputElement>('#move')!;
 
 // Builds an element; `html` is only ever our own markup or md() output, which escapes the model's text.
 function el(tag: string, cls: string, { text, html }: { text?: string; html?: string } = {}, parent: HTMLElement = out) {
@@ -84,11 +90,18 @@ function el(tag: string, cls: string, { text, html }: { text?: string; html?: st
   return e;
 }
 
-const error = (text: string, parent: HTMLElement = out) => el('div', 'card error', { text }, parent);
+/** Shows an error over what `parent` holds, in place of the last one. */
+function error(text: string, parent: HTMLElement = out) {
+  parent.querySelector('.error')?.remove();
+  const e = el('div', 'card error', { text }, parent);
+  e.role = 'alert';
+  parent.prepend(e);
+  e.scrollIntoView({ block: 'nearest' }); // the click that failed may be far down the text
+}
 
-// a spinner card whose label counts the seconds; returns {set(stage), done()}
+// a spinner whose label counts the seconds; returns {set(stage), done()}
 function spinner(stage = '') {
-  const status = el('div', 'card status');
+  const status = el('div', 'status');
   el('div', 'spinner', {}, status);
   const label = el('span', '', { text: `${stage}…` }, status);
   const started = Date.now();
@@ -97,33 +110,53 @@ function spinner(stage = '') {
   return { set: (s: string) => ((stage = s), tick()), done: () => { clearInterval(timer); status.remove(); } };
 }
 
-/** The answer card, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. */
-function answerCard(text: string, lines: string[], b: BoardPosition) {
-  const area = out, answer = el('div', 'card answer', { html: linkMoves(md(text), lines) });
-  answer.onclick = async e => {
+/** Marks the move link whose line is on the board, the only one in the panel; none: no link is marked. */
+function mark(link?: Element) {
+  document.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  link?.setAttribute('aria-current', 'true');
+}
+
+/** Draws the request's view again with `draw`: the marked link stays marked (an answer only grows, so it keeps its place). */
+function redraw(draw: () => void) {
+  const links = () => [...out.querySelectorAll('a[data-line]')], at = links().findIndex(a => a.ariaCurrent);
+  draw();
+  if (at >= 0) mark(links()[at]);
+}
+
+/** Plays `sans` from b's position on the lichess board and marks `link`, the clicked move of the answer in `area`; none:
+    the board goes back to that position. An error shows in `area`. */
+async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], link?: HTMLElement) {
+  mark(link); // before the wait: a redraw may replace the link meanwhile
+  try {
+    const board = await activeBoard();
+    if (!board) throw new Error('Switch to the lichess tab to play the line.');
+    await board.play(b.fen, b.path, sanToUci(b.fen, sans));
+    area.querySelector('.error')?.remove();
+  } catch (e) {
+    console.error(e);
+    mark();
+    error((e as Error).message, area);
+  }
+}
+
+/** The answer, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. */
+function answerText(text: string, lines: string[], b: BoardPosition) {
+  const area = out, answer = el('div', 'answer', { html: linkMoves(md(text), lines) });
+  answer.onclick = e => {
     const a = e.target instanceof Element && e.target.closest<HTMLElement>('a[data-line]');
     if (!a) return;
     e.preventDefault();
-    try {
-      const board = await activeBoard();
-      if (!board) return error('Switch to the lichess tab to play the line.', area);
-      await board.play(b.fen, b.path, sanToUci(b.fen, a.dataset.line!.split(' ')));
-    } catch (e) {
-      console.error(e);
-      error((e as Error).message, area);
-    }
+    playOn(area, b, a.dataset.line!.split(' '), a);
   };
   return answer;
 }
 
-/** The moves card: a task result's head and rows (see explainMove). */
-function movesCard(result: { head?: TaskResult['head']; rows: ResultRow[] }) {
-  const moves = el('div', 'card moves');
-  if (result.head) {
-    const head = el('div', 'plan-head', {}, moves);
-    el('span', 'label', { text: result.head.label }, head);
-    el('span', 'pill', { text: result.head.pill }, head);
-  }
+/** The moves: which position the result is for, with the way back to it, then a task result's rows (see explainMove). */
+function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: BoardPosition) {
+  const area = out, moves = el('div', 'moves'), head = el('div', 'head', {}, moves);
+  const [, side, , , , no] = b.fen.split(' ');
+  el('span', '', { text: result.head ? `${result.head.label}, move ${no} · ${result.head.pill}` : `Move ${no}, ${side === 'w' ? 'White' : 'Black'} to play` }, head);
+  el('button', 'link', { text: 'Back to position' }, head).onclick = () => playOn(area, b);
   for (const m of result.rows) {
     const row = el('div', `move ${m.kind}`, {}, moves);
     el('span', '', { text: m.move }, row);
@@ -134,9 +167,9 @@ function movesCard(result: { head?: TaskResult['head']; rows: ResultRow[] }) {
 
 /** Shows a task's result (see explainMove) for the position `b`: every word in it comes from the task. */
 function render(result: TaskResult, b: BoardPosition) {
-  movesCard(result);
-  answerCard(result.text, result.lines, b);
-  if (result.note) el('div', 'card note', { text: result.note });
+  moveRows(result, b);
+  answerText(result.text, result.lines, b);
+  if (result.note) el('p', 'note', { text: `${result.note} ` });
 }
 
 /** The lichess board of the active tab, with its `tab` id; null when that tab is not lichess. */
@@ -169,7 +202,7 @@ async function ready() {
 function staged() {
   const s = spinner(), started = Date.now();
   const log = (stage: string) => console.log(`${((Date.now() - started) / 1000).toFixed(1)} s: ${stage}`);
-  return { step: (stage: string) => (log(stage), s.set(stage)), done: () => (log('done'), s.done()) };
+  return { step: (stage: string) => (log(stage), say(stage), s.set(stage)), done: () => (log('done'), s.done()) };
 }
 
 // This panel's requests (see panelRequests): Explain and Find plan, the fact sheets they build and those of the next
@@ -183,27 +216,35 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   const s = staged();
   // a new one shows its moves once the sheet is built, then the answer as it is written (redrawn once a frame at most)
   let card: HTMLElement, lines: string[], text: string | null = null, frame = 0;
-  const onSheet = (rows: ResultRow[], l: string[], b: BoardPosition) => { movesCard({ rows }); lines = l; card = answerCard('', lines, b); };
+  const onSheet = (rows: ResultRow[], l: string[], b: BoardPosition) => { moveRows({ rows }, b); lines = l; card = answerText('', lines, b); };
   const onText = (t: string) => {
     if (text === null) s.step('Writing');
     text = t;
-    frame ||= requestAnimationFrame(() => { frame = 0; card.innerHTML = linkMoves(md(text!), lines); });
+    frame ||= requestAnimationFrame(() => { frame = 0; redraw(() => (card.innerHTML = linkMoves(md(text!), lines))); });
   };
+  const typed = moveBox.value;
   let got: ExplainGot | null;
   try {
-    got = await requests.explain(board, llm, { move: document.querySelector<HTMLInputElement>('#move')!.value.trim(), depth: deep.checked, model: model(), again },
+    got = await requests.explain(board, llm, { move: typed.trim(), depth: deep.checked, model: model(), again },
       { onStep: s.step, onSheet, onText });
   } finally {
     s.done();
   }
   if (!got) return;
   const { result, b } = got;
-  out.replaceChildren();
-  render(result, b);
-  if (got.again) el('button', 'again', { text: 'Ask again' }).onclick = () => run((l, bd) => explain(l, bd, got!.again), 'explain');
+  redraw(() => {
+    out.replaceChildren();
+    render(result, b);
+  });
+  say('Answer ready.');
+  // a typed move is asked about once: left in the box, it would also be the next position's compared move
+  if (!again && moveBox.value === typed) moveBox.value = '';
+  // a saved answer always has a note, which says so
+  if (got.again) el('button', 'link again', { text: 'Ask again' }, out.querySelector<HTMLElement>('.note')!).onclick = () => run((l, bd) => explain(l, bd, got!.again), 'explain');
   // about equal: no reason to give, but a plan for the position may say what to aim at. Asked only on this click.
   if (result.equal) {
-    el('button', 'again', { text: 'Find a plan for this position' }).onclick = () => {
+    el('button', 'quiet again', { text: 'Find a plan for this position' }).onclick = () => {
+      if (busy) return;
       document.querySelector<HTMLInputElement>('input[name="view"][value="plan"]')!.click();
       run((l, bd) => plan(l, bd, b), 'plan');
     };
@@ -222,24 +263,27 @@ async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
   if (!got) return;
   out.replaceChildren();
   render(got.result, got.b);
+  say('Plan ready.');
   shapes = [got.b.fen, got.result.shapes!];
   planBoard = board;
   await syncShapes();
 }
 
-/** One request at a time: Explain or Find plan, each in its own view (`name`). Clears that view's last answer first,
-    and for a new plan the board's shapes. */
+/** One request at a time: Explain or Find plan, each in its own view (`name`). With a key and a lichess board in front,
+    it clears that view's last answer first, and for a new plan the board's shapes. */
 async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: 'explain' | 'plan') {
   if (busy) return;
   setBusy(true);
   out = outs[name];
-  out.replaceChildren();
-  if (name === 'plan') shapes = null;
   try {
     const apiKey = await showKeyStatus();
     if (!apiKey) return error('Set your Anthropic API key first (above).');
     const board = await activeBoard();
     if (!board) return error('Open a lichess analysis board.');
+    if (out.contains(document.activeElement)) document.getElementById(name === 'plan' ? 'plan' : 'go')!.focus(); // Ask again goes
+    out.replaceChildren();
+    document.querySelector<HTMLElement>(`[data-view="${name}"] .hint`)!.hidden = true; // read once: from here on, results
+    if (name === 'plan') shapes = null;
     await syncShapes();
     await task(llmWith(apiKey), board);
   } catch (e) {

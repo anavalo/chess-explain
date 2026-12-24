@@ -213,7 +213,13 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     note: a sentence under the text, or null. shapes: for the lichess board, or null. equal: true on Explain's
     about-equal verdict, where the panel offers Find plan for the position. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
-const explainRows = ({ played, alternative }: FactSheet) => [row('best', 'engine move', alternative), row('compared', 'compared', played)];
+/** The Explain task's rows, for the compared move `move`. Only a compared move that is not the better one is marked worse: about-equal
+    moves are not, nor is the next best move, which the sheet holds when the compared move is itself the better one. */
+const explainRows = (sheet: FactSheet, move: string) => {
+  const { fen, played, alternative } = sheet, uci = (m: string) => sanToUci(fen, [m])[0], best = uci(alternative.move) === uci(move);
+  return [row('best', best ? 'compared, and best' : 'engine move', alternative),
+    aboutEqual(sheet) ? row('also', 'about as good', played) : best ? row('also', 'next best', played) : row('compared', 'compared', played)];
+};
 // every line that starts at the explained position; prepares.follow_up_fails starts mid-line, after the at-once line's
 // first two moves, so it goes under that line as its "Why ... fails:" row (see linkMoves)
 // an about-equal sheet has no lines: nothing to link
@@ -228,11 +234,11 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
     sheet is built, before any LLM call; `llm` and the other `opts` go to answer(). */
 export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, { onSheet = () => {}, sheet: build = factSheet, ...opts }: ExplainOptions = {}): Promise<Explained> {
   const sheet = await build(engines, req.fen, req.move, req.best);
-  onSheet(explainRows(sheet), explainLines(sheet));
+  onSheet(explainRows(sheet, req.move), explainLines(sheet));
   const a = await answer(sheet, llm, opts);
   return { ...a, result: {
     head: null,
-    rows: explainRows(a.facts),
+    rows: explainRows(a.facts, req.move),
     text: a.text,
     lines: explainLines(a.facts),
     // a deeper read that added nothing says why
