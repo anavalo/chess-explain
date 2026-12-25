@@ -107,6 +107,7 @@ export interface FullFactSheet {
   opponent_threat: ThreatFacts | null;
   material_before_any_move: number;
   values_are_from: string;
+  played_move_does: string[] | null;
   played: SheetLine;
   alternative: SheetLine;
   latest_sf_gap: number;
@@ -666,6 +667,37 @@ export function trapped(pos: Position): Square[] {
   return out;
 }
 
+/** What move `uci` does for its own side at once, in words, or null: the likely reason a player picks it, which a line's
+    labels leave out when it only guards, saves or stops something. Board facts only. `threat` is the opponent's threat (UCI).
+    ponytail: a guard counts by itself, not whether the piece is safe now; what the move prepares is not worked out. */
+export function moveDoes(pos: Position, uci: string, threat: string | null = null): string[] | null {
+  const mv = normalMove(uci), us = pos.turn, them = opposite(us), next = play(pos, uci), out: string[] = [];
+  if (castlingSide(pos, mv)) return ['castles'];
+  const name = (p: Position, sq: Square) => `${p.board.getRole(sq)} on ${makeSquare(sq)}`;
+  const hit = (sq: Square) => takers(pos, them, sq).length > 0;
+  if (pos.board.getRole(mv.from) !== 'king' && hit(mv.from) && !inDanger(next, mv.to) && (inDanger(pos, mv.from) || !takers(next, them, mv.to).length))
+    out.push(`${inDanger(pos, mv.from) ? 'saves' : 'moves away'} your ${name(pos, mv.from)}, which was attacked`);
+  // guards of a piece the opponent attacks, by the moved piece or by a line it opened
+  for (const sq of next.board[us].without(mv.to)) {
+    if (next.board.getRole(sq) === 'king' || !hit(sq) || !takers(next, them, sq).length) continue;
+    const before = takers(pos, us, sq), added = takers(next, us, sq).filter(a => !before.includes(a === mv.to ? mv.from : a)); // a pinned piece guards nothing
+    if (!added.length) continue;
+    out.push(`${inDanger(pos, sq) && !inDanger(next, sq) ? 'protects' : 'adds a guard to'} your ${name(next, sq)}, which is attacked`);
+  }
+  const t = threat ? normalMove(threat) : null;
+  if (t && t.from !== mv.to && t.to !== mv.from) { // a threat to the piece that moved is told above
+    const move = san(passed(pos)!, threat!);
+    if (!next.isLegal(t)) out.push(`makes the threat ${move} impossible`);
+    else if (next.board.getColor(t.to) !== us && !attackers(pos, us, t.to).has(mv.from) && takers(next, us, t.to).includes(mv.to)) out.push(`guards ${makeSquare(t.to)}, where the opponent threatens ${move}`);
+  }
+  for (const sq of attacks(next.board.get(mv.to)!, mv.to, next.board.occupied).intersect(next.board[them]).diff(attacks(pos.board.get(mv.from)!, mv.from, pos.board.occupied))) {
+    if (next.board.getRole(sq) === 'king' || !takers(next, us, sq).includes(mv.to)) continue;
+    const d = attackers(next, them, sq).size();
+    out.push(`attacks opp's ${name(next, sq)}, attacked ${attackers(next, us, sq).size()}x defended ${d}x`);
+  }
+  return orNull(out);
+}
+
 /** What is already on the board before you move: check, loose pieces, pins. */
 export function positionBefore(pos: Position): PositionBefore {
   const checkers = [...pos.ctx().checkers].map(s => `${pos.board.getRole(s)} on ${makeSquare(s)}`);
@@ -846,6 +878,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     opponent_threat: threatFacts,
     material_before_any_move: material(pos, pos.turn),
     values_are_from: "side to move's point of view, in pawns",
+    played_move_does: moveDoes(pos, played, threat),
     played: lines.played!,
     alternative: lines.alternative!,
     latest_sf_gap: gap,

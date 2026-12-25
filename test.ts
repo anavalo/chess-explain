@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -220,6 +220,12 @@ assert.deepEqual(imbalances(pos('r1b2rk1/1p1nqpbp/2p2np1/p3p3/P3P3/2NQBN1P/1PP1B
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3BK3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3NK3 w - - 0 1').board, 'white').map(h => h.square), ['f5', 'b6']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/N3K3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
+// what a quiet move does at once: g3 guards the attacked h4 pawn; Bd2 breaks the pin on c3, and only then the knight guards a2;
+// Kd2 only walks; Nd3 stops a check by standing in its way
+assert.deepEqual(moveDoes(pos('4k3/4b3/8/8/7P/8/6P1/4K3 w - - 0 1'), 'g2g3'), ['protects your pawn on h4, which is attacked']);
+assert.deepEqual(moveDoes(pos('r3k3/8/8/8/1b6/2N5/P7/2B1K3 w - - 0 1'), 'c1d2'), ['protects your pawn on a2, which is attacked', 'protects your knight on c3, which is attacked']);
+assert.equal(moveDoes(pos('4k3/8/8/8/8/8/8/4K3 w - - 0 1'), 'e1d2'), null);
+assert.deepEqual(moveDoes(pos('3rk3/8/8/8/8/8/8/2N2K2 w - - 0 1'), 'c1d3', 'd8d1'), ['makes the threat Rd1+ impossible']);
 // a square the enemy's own piece stands on is held, not a hole or an outpost square to bring a piece to: Black's knight
 // on c6 and White's bishop on d3, then c6 once d5 has made it an outpost with the knight still there
 assert.deepEqual(imbalances(pos('r3kb1r/pbp1q1pp/1pnppn2/5p2/3P1B2/2PBPN1P/PPQN1PP1/R3K2R b KQkq - 0 9')), { yours: null, opponents: null, both: null });

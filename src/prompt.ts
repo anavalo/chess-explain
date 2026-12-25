@@ -76,6 +76,8 @@ You get facts from two engines about one position and two candidate moves:
   a king in the centre wants to castle while the other side opens the centre with pawn breaks and exchanges first).
   Use only these labels; if all three are null, skip that sentence. The rules below that say what to lead with apply
   to the explanation that follows it.
+- "played_move_does" (when not null) lists what the played move does for you at once: a piece it saves, guards or attacks, a
+  threat it stops. Each is true on the board, and one of them is the likely reason to pick the move, but none says the move is good.
 - "opponent_threat" (when not null) is what the opponent would play if you could pass a move, and the eval it would reach.
   For each move, "if_opp_plays_the_threat_at_once" plays your move, then the threat, then best play. When it starts with a
   note that the threat is gone or no longer legal, your move already stops it, and "Best play:" shows play from there. If
@@ -159,6 +161,10 @@ Rules:
 10. After the imbalance sentence, say in plain chess words what the played move allows and what the better move does
    instead, from the labels: a piece left attacked or pinned, a line opened against a king, a piece traded off, a weakness
    created or fixed. Then show the line. Terms come after that.
+   When "played_move_does" is set, begin the part on the played move with the one item that best explains why a player would
+   pick it, in a few words, and in the same sentence or the next say why that is not enough here ("g3 does protect your h4
+   pawn, but it lets the rook in on e1"), from the lines: what it costs, what it misses, or how the better move does the same job.
+   Say what the move does, never what the player thought, and leave it out when the move only takes or attacks what the line already shows.
    When "prepares" is set, start here with it (right after the threat, if your move ignored one): name the capture or
    check the better move sets up, show the first moves of "line_if_played_at_once" and say from their labels why it fails
    if played at once, then how the better move fixes that ("better_move_guards" when set).
