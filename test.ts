@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce, onlyPutOff,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -220,6 +220,12 @@ assert.deepEqual(imbalances(pos('r1b2rk1/1p1nqpbp/2p2np1/p3p3/P3P3/2NQBN1P/1PP1B
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3BK3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3NK3 w - - 0 1').board, 'white').map(h => h.square), ['f5', 'b6']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/N3K3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
+// a check puts the threat off only while the threatened piece still stands there: Bxf7+ and Bb4+ leave it, Bxh7+ takes the bishop
+// itself out of Rxd3; a move that gives no check puts nothing off
+assert.equal(onlyPutOff(pos('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4'), 'c4f7', 'f6e4'), true);
+assert.equal(onlyPutOff(pos('rnbqkb1r/pppp1ppp/5n2/4P3/3p4/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 4'), 'f8b4', 'e5f6'), true);
+assert.equal(onlyPutOff(pos('r2r2k1/2p1R2p/1pp2p1B/4b3/PP5p/1N1B4/5PP1/6K1 w - - 2 29'), 'd3h7', 'd8d3'), false);
+assert.equal(onlyPutOff(pos('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4'), 'd2d3', 'f6e4'), false);
 // settled within two moves: Qxd5 loses the queen to ...exd5; a pawn up is not enough, a piece won straight back does not count, a
 // capture of your own in between does not hide the lost piece, a small gap or a queen given up by the better move is no blunder, a
 // mate on either line counts even where both win, and material thrown in before a mate is the mate

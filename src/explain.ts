@@ -770,6 +770,14 @@ export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, 
   return [pv[0], { move: san(p, pv[0]), eval_if_you_could_pass_and_opp_played_it: scoreStr(threatScore) }, cpOf(scoreNow) - cpOf(threatScore)];
 }
 
+/** Your `move` stops the `threat` only by giving check: without the check the opponent could play the same move, and what
+    it takes still stands there. */
+export function onlyPutOff(pos: Position, move: string, threat: string): boolean {
+  const b = play(pos, move), { from, to } = normalMove(threat);
+  return b.isCheck() && !b.isLegal(parseUci(threat)!) && b.dests(from, { ...b.ctx(), checkers: SquareSet.empty() }).has(to)
+    && (!san(passed(pos)!, threat).includes('x') || b.board.getColor(to) === pos.turn);
+}
+
 /** Your move, then the opponent plays the threat at once, then the engine's best play: does your move stop it? The
     threat is the same move only while it still takes, checks or mates as it did: one that now lands on an emptied
     square is a different move, so the note says the threat is gone instead of playing it, and the engine's best play
@@ -782,10 +790,7 @@ async function answerToThreat(sf: UciLink, pos: Position, move: string, threat: 
     const { pv } = (await search(sf, play(b, threat), nodes))[0];
     return lineWithEvals(sf, pos, [move, threat, ...pv], nodes, 6);
   }
-  // illegal only because of the check: the piece that makes the threat still stands and still reaches the square
-  const { from, to } = normalMove(threat), piece = b.board.get(from);
-  const waits = b.isCheck() && piece?.color === b.turn && (piece.role === 'pawn' || attacks(piece, from, b.board.occupied).has(to));
-  const note = lost ? `the threat is gone after your move: ${now} would no longer ${lost[1]}` : waits ? 'your check only puts the threat off: it can still come once the check is answered' : 'the threat move is no longer legal after your move';
+  const note = lost ? `the threat is gone after your move: ${now} would no longer ${lost[1]}` : onlyPutOff(pos, move, threat) ? 'your check only puts the threat off: it can still come once the check is answered' : 'the threat move is no longer legal after your move';
   const { pv } = (await search(sf, b, nodes))[0];
   return `${note}. Best play: ${await lineWithEvals(sf, pos, [move, ...pv], nodes, 6)}`;
 }

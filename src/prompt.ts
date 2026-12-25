@@ -76,12 +76,13 @@ You get facts from two engines about one position and two candidate moves:
   a king in the centre wants to castle while the other side opens the centre with pawn breaks and exchanges first).
   Use only these labels; if all three are null, skip that sentence. The rules below that say what to lead with apply
   to the explanation that follows it.
-- "settled_within_two_moves" (when not null) says the comparison is decided at once, by "material" or by "mate" (see rule 10).
+- "settled_within_two_moves" (when not null) says the comparison is decided at once, by "material" or by "mate".
 - "played_move_does" (when not null) lists what the played move does for you at once: a piece it saves, guards or attacks, a
   threat it stops. Each is true on the board, and one of them is the likely reason to pick the move, but none says the move is good.
 - "opponent_threat" (when not null) is what the opponent would play if you could pass a move, and the eval it would reach.
   For each move, "if_opp_plays_the_threat_at_once" plays your move, then the threat, then best play. When it starts with a
-  note that the threat is gone or no longer legal, your move already stops it, and "Best play:" shows play from there. If
+  note that the threat is gone or no longer legal, your move already stops it, and "Best play:" shows play from there. A note
+  that your check only puts the threat off means that it is not stopped yet: "Best play:" shows whether it still comes. If
   the eval stays good there, your move stops the threat: explain how, from the labels (for example the reply that punishes
   the threat). If the eval collapses, your move ignored the threat. When the threat decides the gap, lead with it: "the
   opponent threatened X; the better move answers it with Y; your move did not." The threat can be a quiet move, such as a pawn push that starts an attack.
