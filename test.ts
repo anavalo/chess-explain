@@ -226,6 +226,12 @@ assert.equal(onlyPutOff(pos('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQ
 assert.equal(onlyPutOff(pos('rnbqkb1r/pppp1ppp/5n2/4P3/3p4/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 4'), 'f8b4', 'e5f6'), true);
 assert.equal(onlyPutOff(pos('r2r2k1/2p1R2p/1pp2p1B/4b3/PP5p/1N1B4/5PP1/6K1 w - - 2 29'), 'd3h7', 'd8d3'), false);
 assert.equal(onlyPutOff(pos('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4'), 'd2d3', 'f6e4'), false);
+// Qg4+ guards g2 as well, so Qxg2 is no longer mate: stopped, not put off; a castling threat waits for the check to end
+assert.equal(onlyPutOff(pos('5rk1/1b3p1p/p1q5/1p6/8/P1N5/1P3PPP/3Q1RK1 w - - 0 25'), 'd1g4', 'c6g2'), false);
+assert.equal(onlyPutOff(pos('1rb1k2r/p3bpp1/1p1p2qp/2pB4/1P2P3/P3Q3/RBP2PPP/5RK1 w k - 5 16'), 'd5c6', 'e8g8'), true);
+assert.equal(onlyPutOff(pos('r1b2knr/ppp2ppp/3p4/2b1p2Q/1nBPq3/N7/PPP2PPP/R1B2KNR w - - 0 10'), 'h5f7', 'c5d4'), false); // mate ends it
+// Nc7+ forks: the king must move, so castling is stopped for good
+assert.equal(onlyPutOff(pos('r3kb1r/pp3ppp/2npb3/1N2p3/4P1nq/2N5/PPPQ1PP1/R1B1KB1R w KQkq - 0 10'), 'b5c7', 'e8a8'), false);
 // settled within two moves: Qxd5 loses the queen to ...exd5; a pawn up is not enough, a piece won straight back does not count, a
 // capture of your own in between does not hide the lost piece, a small gap or a queen given up by the better move is no blunder, a
 // mate on either line counts even where both win, and material thrown in before a mate is the mate
@@ -255,6 +261,10 @@ assert.deepEqual(does('r2r2k1/3bnpp1/Nppb1q2/3p3p/p2P4/2RQPN1P/PP2BPP1/2R3K1 w -
 assert.deepEqual(does('2rq1rk1/1p2bppp/p2p4/P2Bp3/1B2P1Q1/3P3P/R1n2PP1/1R4K1 b - - 1 22', 'b7b5').filter(d => /save/.test(d)), []);
 assert.deepEqual(does('4k3/1b6/8/6q1/8/8/8/4K3 w - - 0 1', 'e1f1', 'g5g2'), []);
 assert.deepEqual(does('4k3/8/8/6p1/5p2/8/4K3/8 w - - 0 1', 'e2f3'), []);
+// ...d5 shuts out one of two attackers of f7: the king guarded it before. Kf2 does save the knight, and Ne4+ blocks Bxd3 for good
+assert.deepEqual(does('r1bq1rk1/pppp1ppp/2n2n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R b KQ - 5 5', 'd7d5').filter(d => /f7/.test(d)), []);
+assert.deepEqual(moveDoes(pos('5rk1/1ppb3p/2np2p1/p3b3/2P1P2q/P2P1PN1/1P1Q2BP/1R3RK1 w - - 5 20'), 'g1f2'), ['protects your knight on g3, which is attacked']);
+assert.deepEqual(does('r2q1b1r/ppp3pp/3k4/3Bpb2/3n4/2NQ4/PPPP1PPP/R1B1K2R w KQ - 3 11', 'c3e4', 'f5d3'), ['makes the threat Bxd3 impossible']);
 // a square the enemy's own piece stands on is held, not a hole or an outpost square to bring a piece to: Black's knight
 // on c6 and White's bishop on d3, then c6 once d5 has made it an outpost with the knight still there
 assert.deepEqual(imbalances(pos('r3kb1r/pbp1q1pp/1pnppn2/5p2/3P1B2/2PBPN1P/PPQN1PP1/R3K2R b KQkq - 0 9')), { yours: null, opponents: null, both: null });

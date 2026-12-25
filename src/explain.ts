@@ -8,7 +8,7 @@
 // The command line and the child processes are in cli.ts: this file ships in the panel, so it uses nothing of node's.
 
 import {
-  Chess, SquareSet, attacks, castlingSide, kingCastlesTo, makeFen, makeSan, makeSquare, makeUci, opposite, parseFen,
+  Chess, SquareSet, attacks, castlingSide, normalizeMove, kingCastlesTo, makeFen, makeSan, makeSquare, makeUci, opposite, parseFen,
   parseSan, parseUci, ray, squareFile, squareRank,
 } from './chessops.ts';
 import {
@@ -693,20 +693,21 @@ export function moveDoes(pos: Position, uci: string, threat: string | null = nul
   if (pos.board.getRole(mv.from) !== 'king' && !mv.promotion && !enPassant && hit(mv.from) && !inDanger(next, mv.to)
     && (inDanger(pos, mv.from) || !takers(next, them, mv.to).length))
     out.push(`${inDanger(pos, mv.from) ? 'saves' : 'moves away'} your ${name(pos, mv.from)}, which was attacked`);
-  // guards of a piece the opponent attacks, by the moved piece or by a line it opened; the king retakes only the last taker
-  const guards = (p: Position, sq: Square) => takers(p, us, sq).filter(a => p.board.getRole(a) !== 'king' || takers(p, them, sq).length < 2);
   for (const sq of next.board[us].without(mv.to)) {
-    if (next.board.getRole(sq) === 'king' || !hit(sq) || !takers(next, them, sq).length) continue;
-    const before = guards(pos, sq), after = guards(next, sq), saved = inDanger(pos, sq) && !inDanger(next, sq);
-    if (after.every(a => before.includes(a === mv.to ? mv.from : a)) || !saved && after.length <= before.length) continue;
+    const hits = takers(next, them, sq).length;
+    if (next.board.getRole(sq) === 'king' || !hit(sq) || !hits) continue;
+    // a new guard is the moved piece or one whose line it opened; a king retakes only once the others have met every other taker
+    const before = takers(pos, us, sq), after = takers(next, us, sq), saved = inDanger(pos, sq) && !inDanger(next, sq);
+    const added = after.some(a => !before.includes(a === mv.to ? mv.from : a) && (next.board.getRole(a) !== 'king' || after.length >= hits));
+    if (!added || !saved && after.length <= before.length) continue;
     out.push(`${saved ? 'protects' : 'adds a guard to'} your ${name(next, sq)}, which is attacked`);
   }
   const t = threat ? normalMove(threat) : null;
   // a threat to the piece that moved is told above, and a check only puts the threat off
-  if (t && t.from !== mv.to && t.to !== mv.from && !next.isCheck()) {
+  if (t && t.from !== mv.to && t.to !== mv.from) {
     const move = san(passed(pos)!, threat!);
-    if (!next.isLegal(t)) out.push(`makes the threat ${move} impossible`);
-    else if (next.board.getColor(t.to) !== us && !attackers(pos, us, t.to).has(mv.from) && play(next, threat!).isLegal({ from: mv.to, to: t.to }))
+    if (!playableButForCheck(next, threat!)) out.push(`makes the threat ${move} impossible`);
+    else if (!next.isCheck() && next.board.getColor(t.to) !== us && !attackers(pos, us, t.to).has(mv.from) && play(next, threat!).isLegal({ from: mv.to, to: t.to }))
       out.push(`guards ${makeSquare(t.to)}, where the opponent threatens ${move}`);
   }
   for (const sq of attacks(next.board.get(mv.to)!, mv.to, next.board.occupied).intersect(next.board[them]).diff(attacks(pos.board.get(mv.from)!, mv.from, pos.board.occupied))) {
@@ -770,12 +771,23 @@ export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, 
   return [pv[0], { move: san(p, pv[0]), eval_if_you_could_pass_and_opp_played_it: scoreStr(threatScore) }, cpOf(scoreNow) - cpOf(threatScore)];
 }
 
-/** Your `move` stops the `threat` only by giving check: without the check the opponent could play the same move, and what
-    it takes still stands there. */
+/** The side to move in `b` could play `uci` if it were not in check there. */
+function playableButForCheck(b: Position, uci: string): boolean {
+  const { from, to } = normalizeMove(b, parseUci(uci)!) as NormalMove;
+  return b.dests(from, { ...b.ctx(), checkers: SquareSet.empty() }).has(to);
+}
+
+/** Your `move` stops the `threat` only by giving check: without the check the opponent could play the same move, and some
+    answer to the check leaves it playable, still taking, checking or mating as it did. */
 export function onlyPutOff(pos: Position, move: string, threat: string): boolean {
-  const b = play(pos, move), { from, to } = normalMove(threat);
-  return b.isCheck() && !b.isLegal(parseUci(threat)!) && b.dests(from, { ...b.ctx(), checkers: SquareSet.empty() }).has(to)
-    && (!san(passed(pos)!, threat).includes('x') || b.board.getColor(to) === pos.turn);
+  const b = play(pos, move), mv = parseUci(threat)!, was = san(passed(pos)!, threat);
+  if (!b.isCheck() || b.isLegal(mv) || !playableButForCheck(b, threat)) return false;
+  // the piece an answer promotes to does not matter: the threat is another piece's move
+  return [...b.allDests()].some(([from, tos]) => [...tos].some(to => {
+    const p = passed(play(b, makeUci({ from, to, promotion: b.board.getRole(from) === 'pawn' && squareRank(to) % 7 === 0 ? 'queen' : undefined })));
+    const now = p?.isLegal(mv) ? san(p, threat) : '';
+    return now && [/x/, /[+#]/, /#/].every(re => !re.test(was) || re.test(now));
+  }));
 }
 
 /** Your move, then the opponent plays the threat at once, then the engine's best play: does your move stop it? The

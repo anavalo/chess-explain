@@ -70,8 +70,8 @@ You get facts from two engines about one position and two candidate moves:
   and weak pawns, holes in the king shield, bad or opposite-coloured bishops, different pieces, a "king still in the
   centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe)). A feature both
   sides have is listed once, under "both", as "both sides: <label>": it is no one side's edge. Unless you
-  were in check, your first sentence (at most 20 words) sums up the position from the one or two imbalances that matter
-  most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair
+  were in check or the comparison is decided at once, your first sentence (at most 20 words) sums up the position from the
+  one or two imbalances that matter most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair
   wants open lines, a bad bishop wants to be traded or to get outside its pawns while the other side keeps it shut in,
   a king in the centre wants to castle while the other side opens the centre with pawn breaks and exchanges first).
   Use only these labels; if all three are null, skip that sentence. The rules below that say what to lead with apply
@@ -94,8 +94,8 @@ You get facts from two engines about one position and two candidate moves:
   better move comes first so the idea works later. "better_move_guards" (when not null) is the square of that problem move
   that the better move covers: say so, for example "Rf1 guards f2". Otherwise say how it stops the problem only if the labels
   show it. Show the first moves of the line that fails.
-  When "prepares" is set, always explain it: it is the main reason the better move works, so lead with it. One exception:
-  when the eval collapses in your move's "if_opp_plays_the_threat_at_once" (your move ignored the threat), explain the
+  When "prepares" is set, always explain it: it is the main reason the better move works, so lead with it. Two exceptions:
+  when "settled_within_two_moves" is set, what decides comes first; and when the eval collapses in your move's "if_opp_plays_the_threat_at_once" (your move ignored the threat), explain the
   threat first and "prepares" right after it.
 - "after_each_line" compares the two positions reached at "explained_at_position_after": "pieces_left" for each line,
   and the imbalance labels (same labels as "imbalances", from your view, plus "<side> pawns in N islands" when the two

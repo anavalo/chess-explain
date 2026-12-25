@@ -2,4 +2,4 @@
 export * from 'chessops';
 export * from 'chessops/fen';
 export * from 'chessops/san';
-export { castlingSide } from 'chessops/chess';
+export { castlingSide, normalizeMove } from 'chessops/chess';
