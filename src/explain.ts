@@ -385,13 +385,16 @@ function material(pos: Position, color: Color): number {
 }
 
 /** What settles the comparison within the first two moves of each line, or null: "mate" when one of them ends in mate
-    there, "material" when the better move's line is at least 2 pawns ahead there, still is one ply later (a piece taken
-    straight back does not count) and after five moves. The answer then starts with that, not with a summary of the position. */
-export function settledAtOnce(pos: Position, played: string[], better: string[]): 'mate' | 'material' | null {
-  const at = (pv: string[], plies: number) => pv.slice(0, plies).reduce(play, pos);
-  if ([played, better].some(pv => at(pv, 4).isCheckmate())) return 'mate';
+    there, "material" when the better move is at least 1.5 pawns better and its line at least 2 pawns of material ahead
+    there, one or two plies later (a piece taken straight back does not count) and after five moves. Material given up on
+    the way to a mate within those five moves is "mate". The answer then starts with that, not with the position.
+    ponytail: fixed plies, so an exchange that is under way at ply 4 or 10 can hide a lost piece. */
+export function settledAtOnce(pos: Position, played: PvLine, better: PvLine): 'mate' | 'material' | null {
+  const at = (l: PvLine, plies: number) => l.pv.slice(0, plies).reduce(play, pos);
+  if ([played, better].some(l => at(l, 4).isCheckmate())) return 'mate';
   const ahead = (plies: number) => material(at(better, plies), pos.turn) - material(at(played, plies), pos.turn);
-  return [4, 5, 10].every(plies => ahead(plies) >= 2) ? 'material' : null;
+  if (cpOf(better.score) - cpOf(played.score) < 150 || ahead(4) < 2 || Math.max(ahead(5), ahead(6)) < 2 || ahead(10) < 2) return null;
+  return [played, better].some(l => 'mate' in l.score && Math.abs(l.score.mate) <= 5) ? 'mate' : 'material';
 }
 
 /** Enemy pieces newly attacked by the piece that just moved to `sq`, if worth more than it
@@ -686,24 +689,29 @@ export function moveDoes(pos: Position, uci: string, threat: string | null = nul
   if (castlingSide(pos, mv)) return ['castles'];
   const name = (p: Position, sq: Square) => `${p.board.getRole(sq)} on ${makeSquare(sq)}`;
   const hit = (sq: Square) => takers(pos, them, sq).length > 0;
-  if (pos.board.getRole(mv.from) !== 'king' && hit(mv.from) && !inDanger(next, mv.to) && (inDanger(pos, mv.from) || !takers(next, them, mv.to).length))
+  const enPassant = next.epSquare !== undefined && [...next.board.pieces(them, 'pawn')].some(from => next.isLegal({ from, to: next.epSquare! }));
+  if (pos.board.getRole(mv.from) !== 'king' && !mv.promotion && !enPassant && hit(mv.from) && !inDanger(next, mv.to)
+    && (inDanger(pos, mv.from) || !takers(next, them, mv.to).length))
     out.push(`${inDanger(pos, mv.from) ? 'saves' : 'moves away'} your ${name(pos, mv.from)}, which was attacked`);
-  // guards of a piece the opponent attacks, by the moved piece or by a line it opened
+  // guards of a piece the opponent attacks, by the moved piece or by a line it opened; the king retakes only the last taker
+  const guards = (p: Position, sq: Square) => takers(p, us, sq).filter(a => p.board.getRole(a) !== 'king' || takers(p, them, sq).length < 2);
   for (const sq of next.board[us].without(mv.to)) {
     if (next.board.getRole(sq) === 'king' || !hit(sq) || !takers(next, them, sq).length) continue;
-    const before = takers(pos, us, sq), added = takers(next, us, sq).filter(a => !before.includes(a === mv.to ? mv.from : a)); // a pinned piece guards nothing
-    if (!added.length) continue;
-    out.push(`${inDanger(pos, sq) && !inDanger(next, sq) ? 'protects' : 'adds a guard to'} your ${name(next, sq)}, which is attacked`);
+    const before = guards(pos, sq), after = guards(next, sq), saved = inDanger(pos, sq) && !inDanger(next, sq);
+    if (after.every(a => before.includes(a === mv.to ? mv.from : a)) || !saved && after.length <= before.length) continue;
+    out.push(`${saved ? 'protects' : 'adds a guard to'} your ${name(next, sq)}, which is attacked`);
   }
   const t = threat ? normalMove(threat) : null;
-  if (t && t.from !== mv.to && t.to !== mv.from) { // a threat to the piece that moved is told above
+  // a threat to the piece that moved is told above, and a check only puts the threat off
+  if (t && t.from !== mv.to && t.to !== mv.from && !next.isCheck()) {
     const move = san(passed(pos)!, threat!);
     if (!next.isLegal(t)) out.push(`makes the threat ${move} impossible`);
-    else if (next.board.getColor(t.to) !== us && !attackers(pos, us, t.to).has(mv.from) && takers(next, us, t.to).includes(mv.to)) out.push(`guards ${makeSquare(t.to)}, where the opponent threatens ${move}`);
+    else if (next.board.getColor(t.to) !== us && !attackers(pos, us, t.to).has(mv.from) && play(next, threat!).isLegal({ from: mv.to, to: t.to }))
+      out.push(`guards ${makeSquare(t.to)}, where the opponent threatens ${move}`);
   }
   for (const sq of attacks(next.board.get(mv.to)!, mv.to, next.board.occupied).intersect(next.board[them]).diff(attacks(pos.board.get(mv.from)!, mv.from, pos.board.occupied))) {
-    if (next.board.getRole(sq) === 'king' || !takers(next, us, sq).includes(mv.to)) continue;
     const d = attackers(next, them, sq).size();
+    if (next.board.getRole(sq) === 'king' || !takers(next, us, sq).includes(mv.to) || d && next.board.getRole(mv.to) === 'king') continue;
     out.push(`attacks opp's ${name(next, sq)}, attacked ${attackers(next, us, sq).size()}x defended ${d}x`);
   }
   return orNull(out);
@@ -774,7 +782,10 @@ async function answerToThreat(sf: UciLink, pos: Position, move: string, threat: 
     const { pv } = (await search(sf, play(b, threat), nodes))[0];
     return lineWithEvals(sf, pos, [move, threat, ...pv], nodes, 6);
   }
-  const note = lost ? `the threat is gone after your move: ${now} would no longer ${lost[1]}` : 'the threat move is no longer legal after your move';
+  // illegal only because of the check: the piece that makes the threat still stands and still reaches the square
+  const { from, to } = normalMove(threat), piece = b.board.get(from);
+  const waits = b.isCheck() && piece?.color === b.turn && (piece.role === 'pawn' || attacks(piece, from, b.board.occupied).has(to));
+  const note = lost ? `the threat is gone after your move: ${now} would no longer ${lost[1]}` : waits ? 'your check only puts the threat off: it can still come once the check is answered' : 'the threat move is no longer legal after your move';
   const { pv } = (await search(sf, b, nodes))[0];
   return `${note}. Best play: ${await lineWithEvals(sf, pos, [move, ...pv], nodes, 6)}`;
 }
@@ -889,7 +900,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     opponent_threat: threatFacts,
     material_before_any_move: material(pos, pos.turn),
     values_are_from: "side to move's point of view, in pawns",
-    settled_within_two_moves: gap >= 1.5 ? settledAtOnce(pos, rp.pv, ra.pv) : null, // a small gap: the material is not what decides
+    settled_within_two_moves: settledAtOnce(pos, rp, ra),
     played_move_does: moveDoes(pos, played, threat),
     played: lines.played!,
     alternative: lines.alternative!,

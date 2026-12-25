@@ -21,7 +21,7 @@ import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSE
 import { closingOf } from './src/closing.ts';
 import { CHECKS, claimsIn, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
-import type { Engine, Engines, FullFactSheet, Llm, OnText, PlanFacts, UciLink } from './src/explain.ts';
+import type { Engine, Engines, FullFactSheet, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
 import type { BoardPosition, AheadSpot, Run, Shape } from './src/lichess.ts';
 import type { ExplainAsk, ExplainGot, ExplainHooks, ExplainOptions, Explained, ExplainerSheet, PanelBoard, Reason, SavedAnswer, Store, Stored } from './src/request.ts';
 import type { Check, CheckArgs, CheckValue, ConceptClaim, Expect, PlanIdea, Verified } from './src/concepts.ts';
@@ -220,20 +220,35 @@ assert.deepEqual(imbalances(pos('r1b2rk1/1p1nqpbp/2p2np1/p3p3/P3P3/2NQBN1P/1PP1B
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3BK3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3NK3 w - - 0 1').board, 'white').map(h => h.square), ['f5', 'b6']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/N3K3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
-// settled within two moves: Qxd5 loses the queen to ...exd5, a pawn up is not enough, a piece won straight back does not count, and a
-// mate in two on either line counts
-const settled = (fen: string, played: string, better: string) => settledAtOnce(pos(fen), sanToUci(fen, played.split(' ')), sanToUci(fen, better.split(' ')));
-assert.equal(settled('4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1', 'Qxd5 exd5 Kd2 Kd7', 'Qd4 Kd7 Kd2 Kd6'), 'material');
-assert.equal(settled('4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1', 'Qd4 Kd7 Kd2 Kd6', 'Qxd5 exd5 Kd2 Kd7'), null); // the better move gives it up: not a piece left hanging
+// settled within two moves: Qxd5 loses the queen to ...exd5; a pawn up is not enough, a piece won straight back does not count, a
+// capture of your own in between does not hide the lost piece, a small gap or a queen given up by the better move is no blunder, a
+// mate on either line counts even where both win, and material thrown in before a mate is the mate
+const settled = (fen: string, played: string, better: string, [p, b]: Score[] = [{ cp: -400 }, { cp: 100 }]) =>
+  settledAtOnce(pos(fen), { score: p, pv: sanToUci(fen, played.split(' ')) }, { score: b, pv: sanToUci(fen, better.split(' ')) });
+const queen = '4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1';
+assert.equal(settled(queen, 'Qxd5 exd5 Kd2 Kd7', 'Qd4 Kd7 Kd2 Kd6'), 'material');
+assert.equal(settled(queen, 'Qxd5 exd5 Kd2 Kd7', 'Qd4 Kd7 Kd2 Kd6', [{ cp: 0 }, { cp: 90 }]), null);
+assert.equal(settled(queen, 'Qxd5 exd5 Kd2 Kd7', 'Qd4 Kd7 Kd2 Kd6', [{ mate: -4 }, { cp: 300 }]), 'mate');
+assert.equal(settled(queen, 'Qd4 Kd7 Kd2 Kd6', 'Qxd5 exd5 Kd2 Kd7'), null);
 assert.equal(settled('4k3/8/8/3p4/8/8/3Q4/4K3 w - - 0 1', 'Kf2 Kd7 Kf3 Kd6', 'Qxd5 Ke7 Kf2 Kf6'), null);
 assert.equal(settled('4k3/8/8/3n4/2P5/8/1P3n2/4K3 w - - 0 1', 'Kxf2 Nb4 Kf3 Nc6', 'cxd5 Ng4 Kf1 Ne3+ Kf2 Nxd5'), null);
+assert.equal(settled('4k3/1p6/2n4p/1B4B1/8/8/P7/4K3 w - - 0 1', 'Kd2 hxg5 Kd3 Kd7 Bxc6+ bxc6 Kd4 Kd6', 'Bd2 Kd7 Kf2 Kd6 Kf3 Kd5'), 'material');
 assert.equal(settled('rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2', 'g4 Qh4#', 'e4 Nf6'), 'mate');
+assert.equal(settled('6k1/5ppp/8/8/8/8/1Q3PPP/R5K1 w - - 0 1', 'Qb7 g6 Ra8+ Kg7', 'Ra8#', [{ mate: 4 }, { mate: 1 }]), 'mate');
 // what a quiet move does at once: g3 guards the attacked h4 pawn; Bd2 breaks the pin on c3, and only then the knight guards a2;
 // Kd2 only walks; Nd3 stops a check by standing in its way
 assert.deepEqual(moveDoes(pos('4k3/4b3/8/8/7P/8/6P1/4K3 w - - 0 1'), 'g2g3'), ['protects your pawn on h4, which is attacked']);
 assert.deepEqual(moveDoes(pos('r3k3/8/8/8/1b6/2N5/P7/2B1K3 w - - 0 1'), 'c1d2'), ['protects your pawn on a2, which is attacked', 'protects your knight on c3, which is attacked']);
 assert.equal(moveDoes(pos('4k3/8/8/8/8/8/8/4K3 w - - 0 1'), 'e1d2'), null);
 assert.deepEqual(moveDoes(pos('3rk3/8/8/8/8/8/8/2N2K2 w - - 0 1'), 'c1d3', 'd8d1'), ['makes the threat Rd1+ impossible']);
+// not told: a threat a check only puts off, a guard that takes another's place, a pawn that can be taken en passant, a king that
+// "guards" or "attacks" where it may not take
+const does = (fen: string, uci: string, threat?: string) => (moveDoes(pos(fen), uci, threat) ?? []).filter(d => /threat|guard|save|king|on f4/.test(d));
+assert.deepEqual(does('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', 'c4f7', 'f6e4'), []);
+assert.deepEqual(does('r2r2k1/3bnpp1/Nppb1q2/3p3p/p2P4/2RQPN1P/PP2BPP1/2R3K1 w - - 0 24', 'd3d1').filter(d => /a6/.test(d)), []);
+assert.deepEqual(does('2rq1rk1/1p2bppp/p2p4/P2Bp3/1B2P1Q1/3P3P/R1n2PP1/1R4K1 b - - 1 22', 'b7b5').filter(d => /save/.test(d)), []);
+assert.deepEqual(does('4k3/1b6/8/6q1/8/8/8/4K3 w - - 0 1', 'e1f1', 'g5g2'), []);
+assert.deepEqual(does('4k3/8/8/6p1/5p2/8/4K3/8 w - - 0 1', 'e2f3'), []);
 // a square the enemy's own piece stands on is held, not a hole or an outpost square to bring a piece to: Black's knight
 // on c6 and White's bishop on d3, then c6 once d5 has made it an outpost with the knight still there
 assert.deepEqual(imbalances(pos('r3kb1r/pbp1q1pp/1pnppn2/5p2/3P1B2/2PBPN1P/PPQN1PP1/R3K2R b KQkq - 0 9')), { yours: null, opponents: null, both: null });
@@ -1359,6 +1374,7 @@ try {
   const notFields = ['you', 'opp', 'check', 'yes', 'partly', 'no', 'tie', 'labelled', 'line', 'term', 'none', 'tactical', 'positional', 'must', 'forced', 'hole', 'material', 'mate']; // quoted labels and verdict values
   const quoted = new Set([...(LEGEND + JUDGE + PAIR + PLAN_SYSTEM).matchAll(/"([a-z][a-z0-9_]*)"/g)].map(m => m[1]));
   assert.deepEqual([...quoted].filter(k => !keys.has(k) && !notFields.includes(k)), []);
+  assert.ok(!/settled_within_two_moves|played_move_does/.test(PLAN_SYSTEM)); // fields of a fact sheet only
   engines.save?.(); // a full run only: a failed one would leave out the searches after the failure
   console.log('ok');
 } finally {
