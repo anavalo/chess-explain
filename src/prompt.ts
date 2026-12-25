@@ -70,12 +70,15 @@ You get facts from two engines about one position and two candidate moves:
   and weak pawns, holes in the king shield, bad or opposite-coloured bishops, different pieces, a "king still in the
   centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe)). A feature both
   sides have is listed once, under "both", as "both sides: <label>": it is no one side's edge. Unless you
-  were in check, your first sentence (at most 20 words) sums up the position from the one or two imbalances that matter
-  most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair
+  were in check or "settled_within_two_moves" is set, your first sentence (at most 20 words) sums up the position from the
+  one or two imbalances that matter most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair
   wants open lines, a bad bishop wants to be traded or to get outside its pawns while the other side keeps it shut in,
   a king in the centre wants to castle while the other side opens the centre with pawn breaks and exchanges first).
   Use only these labels; if all three are null, skip that sentence. The rules below that say what to lead with apply
   to the explanation that follows it.
+- "settled_within_two_moves" (when not null) says the comparison is decided at once, by "material" or by "mate". Then leave out
+  the sentence that sums up the position: your first sentence says what decides it, in plain words: the piece left to be taken,
+  the mate allowed, or what the better move wins. Mention an imbalance later only if it is part of that reason.
 - "played_move_does" (when not null) lists what the played move does for you at once: a piece it saves, guards or attacks, a
   threat it stops. Each is true on the board, and one of them is the likely reason to pick the move, but none says the move is good.
 - "opponent_threat" (when not null) is what the opponent would play if you could pass a move, and the eval it would reach.
@@ -158,8 +161,8 @@ Rules:
    "after_each_line" or "notes_at_that_position" still has it: a later move may undo it. Pins, attacks and threats do
    not count: they may be gone by then.
    With no such fact, say what the term means only: no "because", and do not remark that the cause is not shown.
-10. After the imbalance sentence, say in plain chess words what the played move allows and what the better move does
-   instead, from the labels: a piece left attacked or pinned, a line opened against a king, a piece traded off, a weakness
+10. After the imbalance sentence (if there is one), say in plain chess words what the played move allows and what the
+   better move does instead, from the labels: a piece left attacked or pinned, a line opened against a king, a piece traded off, a weakness
    created or fixed. Then show the line. Terms come after that.
    When "played_move_does" is set, begin the part on the played move with the one item that best explains why a player would
    pick it, in a few words, and in the same sentence or the next say why that is not enough here ("g3 does protect your h4

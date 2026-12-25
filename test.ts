@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, sheetCache } from './src/request.ts';
 import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
@@ -220,6 +220,14 @@ assert.deepEqual(imbalances(pos('r1b2rk1/1p1nqpbp/2p2np1/p3p3/P3P3/2NQBN1P/1PP1B
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3BK3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/3NK3 w - - 0 1').board, 'white').map(h => h.square), ['f5', 'b6']);
 assert.deepEqual(holes(pos('4k3/8/2p5/4p3/8/8/8/N3K3 w - - 0 1').board, 'white').map(h => h.square), ['f5']);
+// settled within two moves: Qxd5 loses the queen to ...exd5, a pawn up is not enough, a piece won straight back does not count, and a
+// mate in two on either line counts
+const settled = (fen: string, played: string, better: string) => settledAtOnce(pos(fen), sanToUci(fen, played.split(' ')), sanToUci(fen, better.split(' ')));
+assert.equal(settled('4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1', 'Qxd5 exd5 Kd2 Kd7', 'Qd4 Kd7 Kd2 Kd6'), 'material');
+assert.equal(settled('4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1', 'Qd4 Kd7 Kd2 Kd6', 'Qxd5 exd5 Kd2 Kd7'), null); // the better move gives it up: not a piece left hanging
+assert.equal(settled('4k3/8/8/3p4/8/8/3Q4/4K3 w - - 0 1', 'Kf2 Kd7 Kf3 Kd6', 'Qxd5 Ke7 Kf2 Kf6'), null);
+assert.equal(settled('4k3/8/8/3n4/2P5/8/1P3n2/4K3 w - - 0 1', 'Kxf2 Nb4 Kf3 Nc6', 'cxd5 Ng4 Kf1 Ne3+ Kf2 Nxd5'), null);
+assert.equal(settled('rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2', 'g4 Qh4#', 'e4 Nf6'), 'mate');
 // what a quiet move does at once: g3 guards the attacked h4 pawn; Bd2 breaks the pin on c3, and only then the knight guards a2;
 // Kd2 only walks; Nd3 stops a check by standing in its way
 assert.deepEqual(moveDoes(pos('4k3/4b3/8/8/7P/8/6P1/4K3 w - - 0 1'), 'g2g3'), ['protects your pawn on h4, which is attacked']);
@@ -1348,7 +1356,7 @@ try {
   const keys = new Set<string>();
   const walk = (v: unknown) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) keys.add(k); walk(x); } };
   sheets.forEach(walk);
-  const notFields = ['you', 'opp', 'check', 'yes', 'partly', 'no', 'tie', 'labelled', 'line', 'term', 'none', 'tactical', 'positional', 'must', 'forced', 'hole']; // quoted labels and verdict values
+  const notFields = ['you', 'opp', 'check', 'yes', 'partly', 'no', 'tie', 'labelled', 'line', 'term', 'none', 'tactical', 'positional', 'must', 'forced', 'hole', 'material', 'mate']; // quoted labels and verdict values
   const quoted = new Set([...(LEGEND + JUDGE + PAIR + PLAN_SYSTEM).matchAll(/"([a-z][a-z0-9_]*)"/g)].map(m => m[1]));
   assert.deepEqual([...quoted].filter(k => !keys.has(k) && !notFields.includes(k)), []);
   engines.save?.(); // a full run only: a failed one would leave out the searches after the failure

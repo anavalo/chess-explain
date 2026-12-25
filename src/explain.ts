@@ -107,6 +107,7 @@ export interface FullFactSheet {
   opponent_threat: ThreatFacts | null;
   material_before_any_move: number;
   values_are_from: string;
+  settled_within_two_moves: 'mate' | 'material' | null;
   played_move_does: string[] | null;
   played: SheetLine;
   alternative: SheetLine;
@@ -381,6 +382,16 @@ function material(pos: Position, color: Color): number {
   let total = 0;
   for (const [, p] of pos.board) if (p.role !== 'king') total += VALUE[p.role] * (p.color === color ? 1 : -1);
   return total;
+}
+
+/** What settles the comparison within the first two moves of each line, or null: "mate" when one of them ends in mate
+    there, "material" when the better move's line is at least 2 pawns ahead there, still is one ply later (a piece taken
+    straight back does not count) and after five moves. The answer then starts with that, not with a summary of the position. */
+export function settledAtOnce(pos: Position, played: string[], better: string[]): 'mate' | 'material' | null {
+  const at = (pv: string[], plies: number) => pv.slice(0, plies).reduce(play, pos);
+  if ([played, better].some(pv => at(pv, 4).isCheckmate())) return 'mate';
+  const ahead = (plies: number) => material(at(better, plies), pos.turn) - material(at(played, plies), pos.turn);
+  return [4, 5, 10].every(plies => ahead(plies) >= 2) ? 'material' : null;
 }
 
 /** Enemy pieces newly attacked by the piece that just moved to `sq`, if worth more than it
@@ -878,6 +889,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     opponent_threat: threatFacts,
     material_before_any_move: material(pos, pos.turn),
     values_are_from: "side to move's point of view, in pawns",
+    settled_within_two_moves: gap >= 1.5 ? settledAtOnce(pos, rp.pv, ra.pv) : null, // a small gap: the material is not what decides
     played_move_does: moveDoes(pos, played, threat),
     played: lines.played!,
     alternative: lines.alternative!,
