@@ -28,15 +28,16 @@ const ALSO = /^\**Also good:/;
 /** The text `write(onText)` writes (the writer's call, streaming to the `onText` it is handed), with its closing
     line. `sheet` is the writer's fact sheet or plan sheet (a plan sheet has "best"). Beside the writer, `model` picks
     the rule line for it: one `llm(PICKER, sheet, model)` call, PLAN_PICKER for a plan sheet, and no call for a
-    tactical plan (stage 0: no rule on 16 of 16). In an answer the rule line takes the place of the advice line and its
-    tie, or goes after the last line when there is none. In a plan it is a block of its own, before the "Also good:"
+    tactical plan (stage 0: no rule on 16 of 16) or a sheet settled within two moves (a rule on 5 of 112, no
+    better than the writer's own advice line). In an answer the rule line takes the place of the advice line and its tie, or goes after
+    the last line when there is none. In a plan it is a block of its own, before the "Also good:"
     line when the plan has one, else last. No rule line, a decline or no text: the text as written. `onText` hears the stream only up
     to the advice line (a last line that may yet become one is held back too), then the closed text, so the closing
     line shows once, never swapped. */
 export async function closed(write: (onText: OnText | undefined) => Promise<string>, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
-  const plan = 'best' in sheet && !!sheet.best;
+  const plan = 'best' in sheet && !!sheet.best, tactical = 'best' in sheet ? sheet.plan_kind === 'tactical' : !!sheet.settled_within_two_moves;
   const [text, rule] = await Promise.all([write(onText && (t => onText(beforeAdvice(t)))),
-    plan && sheet.plan_kind === 'tactical' ? null : ruleLine(sheet, llm, model, plan ? PLAN_PICKER : PICKER)]);
+    tactical ? null : ruleLine(sheet, llm, model, plan ? PLAN_PICKER : PICKER)]);
   const out = placed(text, rule, plan);
   onText?.(out);
   return out;

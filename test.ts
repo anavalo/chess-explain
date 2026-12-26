@@ -805,6 +805,13 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     : (async () => { let t = ''; for (const p of ['d4.\n', '**', 'Next time:** ask.']) onText!(t += p); return t; })()), { onText: t => bold.push(t) });
   assert.deepEqual(bold, ['d4.\n', 'd4.\n', 'd4.\n', `d4.\n${rule}`]);
 }
+// a sheet settled within two moves: the ideas call and the writer, but no picker, so the text keeps its own closing line
+for (const by of ['material', 'mate', null] as const) {
+  const calls: string[] = [];
+  const a = await answer({ ...cSheet, settled_within_two_moves: by }, async system => { calls.push(system); return system === PICKER || system === PROPOSER ? '[]' : 'It hangs.\nNext time: look.'; }, { depth: true });
+  assert.equal(a.text, 'It hangs.\nNext time: look.');
+  assert.deepEqual([calls.length, calls.includes(PROPOSER), calls.includes(PICKER)], [by ? 2 : 3, true, !by]);
+}
 // the sheets of the next moves, built ahead on fake engines. A search answers a millisecond later, or at once on `stop`,
 // with the first legal moves, scored by the position and by the searches the engine ran since ucinewgame (as its hash
 // table would), so a command an aborted build sent after the next build's ucinewgame would change that build's sheet
@@ -1331,7 +1338,8 @@ try {
   calls = [];
   proposer = 'No ideas.';
   r = await ask('r4rkb/ppR5/3Np1pp/4n3/5N2/4Q3/q4PPP/3R2K1 w - - 2 24', 'Re7', 'd1f1', { depth: true });
-  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-opus-5-6'], [PICKER, 'claude-fable-5-2']]); // the default pick: one model for the ideas and the rule, one writes
+  assert.equal(facts.settled_within_two_moves, 'material'); // Re7 loses a knight at once, so there is no picker call
+  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-opus-5-6']]); // the default pick: one model for the ideas, one writes
   assert.deepEqual([r.read, r.concepts, 'verified_concepts' in facts, facts.verified_concepts], [false, null, true, null]);
   assert.equal(r.result.note, 'Could not read the positional ideas in the reply.');
   assert.ok(!r.result.lines.includes(facts.prepares!.follow_up_fails!)); // it starts mid-line: a link could not play it

@@ -61,7 +61,7 @@ A proposed idea whose board checks all held, shown on the fact sheet in `verifie
 _Avoid_: concept (when an unchecked proposal is meant)
 
 **Closing line**:
-The line that ends an answer or a plan with something to take to later games. In an answer it is the rule line when a rule of thumb fits the position, else the advice line. A plan has only a rule line, under its reason, and none when the plan is tactical or no rule of thumb fits.
+The line that ends an answer or a plan with something to take to later games. In an answer it is the rule line when a rule of thumb fits the position, else the advice line; always the advice line when the comparison is settled within two moves. A plan has only a rule line, under its reason, and none when the plan is tactical or no rule of thumb fits.
 _Avoid_: last line, takeaway
 
 **Advice line**:

@@ -76,7 +76,8 @@ moves: a `Rule:` line with the rule, and a `Here:` line that ties it to a square
 separate call picks at most one rule from a fixed list of 231 and backs it with the same kind of board checks;
 the extension drops the rule when a check does not hold. When no rule fits, as with a tactic, the answer ends
 with a "Next time:" line: a thinking habit to take into other games (what to notice, then what to check), and a
-`Here:` line with what it would have shown on this board. The call runs with the positional depth switch on or off.
+`Here:` line with what it would have shown on this board. The call runs with the positional depth switch on or off,
+but not when material or mate settles the comparison within about two moves.
 On 39 positions from Silman's *How to Reassess Your Chess*, this took Opus from giving the book's reason in
 14 of 78 answers to 34, with no clear rise in false claims.
 
@@ -156,7 +157,8 @@ cents. The model's thinking comes on top and was not measured; each 1,000 thinki
 to a call. So an explanation costs about 5 to 10 cents with positional depth, and about 3 to 6 without it.
 The call that picks the rule line comes on top: it sends the list of rules, about 6,000 tokens, and the fact
 sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before thinking, and less
-while the prompt is still cached; it was not measured.
+while the prompt is still cached; it was not measured. A comparison settled within about
+two moves has no such call.
 
 The default setting splits the work: Fable 5.2 makes the ideas call (the positional ideas, or the plan
 ideas) and picks the rule line, Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
