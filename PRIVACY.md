@@ -1,6 +1,6 @@
 # chess-explain privacy policy
 
-Last updated: 2026-12-24
+Last updated: 2026-12-26
 
 chess-explain is a browser extension that explains chess moves on lichess.org. It has no server of its
 own, collects no analytics, and its developer receives no data from it.
