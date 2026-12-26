@@ -2,7 +2,7 @@
 // analysis controller (window.site.analysis), never the page's markup, and only where lichess allows its engine or
 // in a study (see readPage); never with a game in progress.
 //
-// readPage, playLine and showShapes run inside the lichess tab. chrome.scripting sends each one as source text, the
+// readPage, playLine, startPractice and showShapes run inside the lichess tab. chrome.scripting sends each one as source text, the
 // text esbuild wrote into the bundle, so each must stand alone there: no name from this file and no helper of the
 // build may appear in its body (test.ts builds the bundle and runs each one from that text).
 import { NODES } from './explain.ts';
@@ -19,6 +19,7 @@ export interface BoardPosition {
   ahead: AheadSpot[];
   last: (AheadSpot & { best: string | undefined }) | null;
   game: string | null;
+  practice: boolean;
 }
 /** A chessground shape: an arrow (orig to dest) or a circle (orig only). */
 export interface Shape { orig: string; dest?: string; brush: string }
@@ -30,6 +31,7 @@ export type Run = <Args extends (string | number | string[] | BoardShapes)[], R>
 export interface LichessBoard {
   read(): Promise<BoardPosition>;
   play(fen: string, path: string, ucis: string[]): Promise<void>;
+  punish(fen: string, path: string, uci: string): Promise<void>;
   draw(shapes: BoardShapes): Promise<void>;
   clear(): Promise<void>;
 }
@@ -53,12 +55,18 @@ interface AnalysisCtrl {
   chessground?: Chessground;
   setChessground: (cg: Chessground) => void;
   setAutoShapes(): void;
+  // lichess's practice mode: the player has the side at the bottom, lichess's engine the other one
+  practice?: object;
+  togglePractice?: (on: boolean) => void;
+  flip?: () => void;
+  bottomColor?: () => string;
   chessExplainWrapped?: boolean;
 }
 declare global {
   interface Window {
     site?: { analysis?: AnalysisCtrl; sound: { move?: (...args: TreeNode[]) => void } };
     chessExplainShapes?: BoardShapes;
+    chessExplainBottom?: string; // the side at the bottom before startPractice turned the board
   }
 }
 
@@ -68,7 +76,8 @@ declare global {
     before the move that led here, with that move as its `next` (null at the first position); its `best` only from a
     lichess search of at least `minNodes`: that search stopped when the move was played, maybe after a moment, and a
     named best is explained as the better move whatever it scores. `game`: the study chapter's id, or the game's (null
-    on a board that is no game, which lichess calls 'synthetic').
+    on a board that is no game, which lichess calls 'synthetic'). `practice`: startPractice can run here; never in a
+    study, where the moves played would be saved.
     The rule: where lichess allows its engine, and also in a study where it does not (computer analysis turned off,
     or an interactive lesson). Never with a game in progress or in a broadcast. Fails closed when any of that cannot
     be read. */
@@ -99,16 +108,23 @@ function readPage(minNodes: number): BoardPosition | { error: string } {
     ahead,
     last: before && san ? { fen: before.fen, path: ctrl.path.slice(0, -id.length), best: (before.ceval?.nodes ?? 0) >= minNodes ? best(before) : undefined, next: san } : null,
     game: game && game !== 'synthetic' ? game : null,
+    practice: !ctrl.study && !!(ctrl.isCevalAllowed?.() && ctrl.togglePractice && ctrl.flip && ctrl.bottomColor),
   };
 }
 
 /** In the lichess tab: puts the board back on the position a read returned (tree path `path`, FEN `fen`) and plays
     `ucis` from there, as a click on a move of lichess's engine line does. Lichess adds the moves all at once and sounds
     each one, so the sounds are held back and only the last one plays. With no `ucis` it only goes to the position.
+    A running practice mode ends first, or lichess's engine would answer the moves, and a board startPractice turned
+    turns back.
     Returns an error message, or nothing. */
 function playLine(fen: string, path: string, ucis: string[]): string | undefined {
   const ctrl = window.site?.analysis;
   if (!ctrl?.node) return 'Open a lichess analysis board or study to play the line on the board.';
+  const bottom = window.chessExplainBottom;
+  window.chessExplainBottom = undefined;
+  if (ctrl.practice) ctrl.togglePractice?.(false);
+  if (bottom && ctrl.bottomColor?.() !== bottom) ctrl.flip?.();
   if (ctrl.node.fen !== fen) ctrl.userJumpIfCan(path);
   if (ctrl.node.fen !== fen) return 'Could not go back to the explained position. Go there and try again.';
   if (!ucis.length) return;
@@ -123,6 +139,19 @@ function playLine(fen: string, path: string, ucis: string[]): string | undefined
       if (last) move.apply(sound, last);
     }
   }
+}
+
+/** In the lichess tab, on the position playLine just put on the board: starts lichess's practice mode for the side to
+    move, with that side at the bottom. Lichess's engine plays the other side and grades each move. playLine ends it.
+    Returns an error message, or nothing. */
+function startPractice(): string | undefined {
+  const ctrl = window.site?.analysis, failed = 'Lichess could not start its practice mode here.';
+  if (!ctrl || ctrl.study || !ctrl.isCevalAllowed?.() || !ctrl.togglePractice || !ctrl.flip || !ctrl.bottomColor) return failed;
+  const bottom = ctrl.bottomColor(), turn = ctrl.node.fen.split(' ')[1] === 'w' ? 'white' : 'black';
+  window.chessExplainBottom = bottom;
+  if (bottom !== turn) ctrl.flip();
+  ctrl.togglePractice(true);
+  if (!ctrl.practice || ctrl.bottomColor() !== turn) return failed;
 }
 
 /** In the lichess tab: draws `shapes` (chessground arrows and circles) on lichess's auto-shape layer, which studies
@@ -157,6 +186,8 @@ function showShapes(shapes: BoardShapes) {
       board or the rule (see readPage) says no. The one place that rule is decided.
     - play(fen, path, ucis): plays a line from a position a read returned, or with no moves only goes there; throws
       when the board cannot get back there.
+    - punish(fen, path, uci): plays the losing move `uci` from there and hands the player the other side, in lichess's
+      practice mode; play() ends it. Throws, with the board back on the position, where lichess cannot start it.
     - draw(shapes) / clear(): an answer's or a plan's shapes, each shown while the board is on its position. */
 export function lichessBoard(run: Run): LichessBoard {
   return {
@@ -168,6 +199,13 @@ export function lichessBoard(run: Run): LichessBoard {
     async play(fen, path, ucis) {
       const error = await run(playLine, [fen, path, ucis]);
       if (error) throw new Error(error);
+    },
+    async punish(fen, path, uci) {
+      await this.play(fen, path, [uci]);
+      const error = await run(startPractice, []);
+      if (!error) return;
+      await this.play(fen, path, []);
+      throw new Error(error);
     },
     draw: shapes => run(showShapes, [shapes]),
     clear: () => run(showShapes, [[]]),

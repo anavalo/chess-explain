@@ -121,6 +121,35 @@ function redraw(draw: () => void) {
   if (at >= 0) mark(links()[at]);
 }
 
+/** The player is hunting for the reply that punishes the compared move (see punish): the explanation and its shapes on
+    the board, which name it, stay hidden until the player shows them or goes back to the position. */
+let hunting = false;
+function hunt(on: boolean) {
+  if (hunting === on) return;
+  const had = outs.explain.contains(document.activeElement); // the clicked button hides: the focus goes to its opposite
+  hunting = on;
+  outs.explain.classList.toggle('hunting', on);
+  if (had) outs.explain.querySelector<HTMLElement>(on ? '.hunt .link' : '.punish')?.focus();
+  return syncShapes();
+}
+
+/** Plays the losing move `san` from b's position on the lichess board and hands the player the other side. */
+async function punish(area: HTMLElement, b: BoardPosition, san: string) {
+  mark();
+  try {
+    const board = await activeBoard();
+    if (!board) throw new Error('Switch to the lichess tab to play it.');
+    await hunt(true); // before the move is on the board: its shapes show the reply
+    await board.punish(b.fen, b.path, sanToUci(b.fen, [san])[0]);
+    area.querySelector('.error')?.remove();
+    say('Your move on the lichess board.');
+  } catch (e) {
+    console.error(e);
+    await hunt(false);
+    error((e as Error).message, area);
+  }
+}
+
 /** Plays `sans` from b's position on the lichess board and marks `link`, the clicked move of the answer in `area`; none:
     the board goes back to that position. An error shows in `area`. */
 async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], link?: HTMLElement) {
@@ -129,6 +158,7 @@ async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], 
     const board = await activeBoard();
     if (!board) throw new Error('Switch to the lichess tab to play the line.');
     await board.play(b.fen, b.path, sanToUci(b.fen, sans));
+    await hunt(false); // that ended the practice
     area.querySelector('.error')?.remove();
   } catch (e) {
     console.error(e);
@@ -161,6 +191,12 @@ function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: B
     el('small', '', { text: m.label }, row);
     el('span', 'eval', { text: m.eval }, row);
   }
+  const bad = b.practice && result.rows.find(m => m.punish);
+  if (!bad) return;
+  el('button', 'quiet punish', { text: `Punish ${bad.move} yourself` }).onclick = () => punish(area, b, bad.move);
+  const card = el('div', 'card hunt');
+  el('p', '', { text: `You have ${side === 'w' ? 'Black' : 'White'} now. Find the reply that punishes ${bad.move} and play on: lichess's engine plays the other side and grades your moves.` }, card);
+  el('button', 'link', { text: 'Show the explanation' }, card).onclick = () => hunt(false);
 }
 
 /** Shows a task's result (see explainMove) for the position `b`: every word in it comes from the task. */
@@ -193,7 +229,7 @@ function hold() {
   port.postMessage(lit?.tab ?? null);
 }
 async function syncShapes() {
-  const now = shapes[view()], old = lit;
+  const now = hunting && view() === 'explain' ? null : shapes[view()], old = lit;
   lit = now && now.on;
   hold();
   // nothing drawn by this panel: what an earlier one left on the board in front goes too
@@ -304,6 +340,7 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: Vie
     out.replaceChildren();
     document.querySelector<HTMLElement>(`[data-view="${name}"] .hint`)!.hidden = true; // read once: from here on, results
     shapes[name] = null;
+    if (name === 'explain') hunt(false);
     await syncShapes();
     await task(llmWith(apiKey), board);
   } catch (e) {

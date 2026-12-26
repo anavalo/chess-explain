@@ -44,7 +44,7 @@ export interface PlanAnswer {
 }
 
 /** One row of a task's result. */
-export interface ResultRow { kind: 'best' | 'compared' | 'also'; label: string; move: string; eval: string }
+export interface ResultRow { kind: 'best' | 'compared' | 'also'; label: string; move: string; eval: string; punish?: boolean }
 /** A task's result: what the panel shows for it (see below). */
 export interface TaskResult {
   head: { label: string; pill: string } | null;
@@ -209,17 +209,24 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
 
 /** A task's result is what the panel shows for it, in the words the user reads: {head, rows, text, lines, note, shapes,
     equal}.
-    head: {label, pill} over the rows, or null. rows: [{kind: best|compared, label, move, eval}]. text: the answer or
+    head: {label, pill} over the rows, or null. rows: [{kind: best|compared, label, move, eval, punish}], punish on a
+    compared move the player may punish from the other side (see punishable). text: the answer or
     the plan (markdown). lines: the sheet lines a move link in the text may play, each from the request's position.
     note: a sentence under the text, or null. shapes: for the lichess board, by position, or null when there are none. equal: true on Explain's
     about-equal verdict, where the panel offers Find plan for the position. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
+/** Lichess's win chance in percent for the side a sheet's `cp` is for (mate scores count as its 1000 cp cap). */
+const winChance = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp))));
+/** The compared move hands the opponent the better game: it costs at least 10 points of win chance, in a position not
+    lost before it, and leaves the player under 45. On 300 club mistakes: 70% of them, and 1 of 300 other moves. */
+export const punishable = (before: number, after: number) =>
+  winChance(before) - winChance(after) >= 10 && winChance(before) >= 20 && winChance(after) <= 45;
 /** The Explain task's rows, for the compared move `move`. Only a compared move that is not the better one is marked worse: about-equal
     moves are not, nor is the next best move, which the sheet holds when the compared move is itself the better one. */
 const explainRows = (sheet: FactSheet, move: string) => {
   const { fen, played, alternative } = sheet, uci = (m: string) => sanToUci(fen, [m])[0], best = uci(alternative.move) === uci(move);
   return [row('best', best ? 'compared, and best' : 'engine move', alternative),
-    aboutEqual(sheet) ? row('also', 'about as good', played) : best ? row('also', 'next best', played) : row('compared', 'compared', played)];
+    aboutEqual(sheet) ? row('also', 'about as good', played) : best ? row('also', 'next best', played) : { ...row('compared', 'compared', played), punish: punishable(alternative.cp, played.cp) }];
 };
 // every line that starts at the explained position; prepares.follow_up_fails starts mid-line, after the at-once line's
 // first two moves, so it goes under that line as its "Why ... fails:" row (see linkMoves)

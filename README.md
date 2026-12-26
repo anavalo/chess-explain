@@ -75,6 +75,11 @@ The checks that passed are also drawn on the lichess board, where the answer nam
 for what your piece attacks or guards, a red one for your opponent's, a yellow circle around a piece with no
 defender. Each belongs to one position, so the arrows change as you play the answer's lines. They are never saved to a study.
 
+After a move that hands the opponent the better game, the panel offers **Punish it yourself**. It plays that move on the
+lichess board, turns the board round and starts lichess's own practice mode: you find the reply that punishes the move and
+play on against lichess's engine, which grades your moves. The explanation and its arrows stay hidden until you ask for
+them. "Back to position" ends it. It costs no LLM call. It is not offered in a study, where the moves would be saved.
+
 An explanation may end with a rule of thumb from the chess books, when one fits what differs between the two
 moves: a `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A
 separate call picks at most one rule from a fixed list of 231 and backs it with the same kind of board checks;
@@ -198,7 +203,7 @@ The extension is TypeScript in `src/`, with no framework. `npm run build` bundle
 | `src/closing.ts`           | The closing line of an answer or a plan: the rule picker's call, the rule line it makes and where the line goes in the text. |
 | `src/rules.ts`             | The 231 book rules of thumb the rule line is picked from.                  |
 | `src/panel.ts`             | The side panel UI: the settings, the spinners and the rendering of a request's result. |
-| `src/lichess.ts`           | The lichess board: reads the position, plays a line, draws arrows and circles. |
+| `src/lichess.ts`           | The lichess board: reads the position, plays a line, starts lichess's practice mode, draws arrows and circles. |
 | `src/md.ts`                | The small Markdown renderer and the move links in the answer.              |
 | `src/background.ts`        | Shows the side panel on lichess tabs only; clears a plan's shapes when it closes. |
 | `src/cli.ts`               | The command line, and the engines as child processes for it, the tests and the eval. Node only, not in the bundle. |

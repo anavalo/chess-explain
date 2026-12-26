@@ -126,6 +126,10 @@ _Avoid_: card (that is one box in the panel), view
 The analysis board in the lichess tab: where the position comes from, where an answer's lines are played and where the shapes of an answer or a plan are drawn. It can be used where lichess allows its engine, whether or not the engine is switched on, and in a study where lichess does not (computer analysis turned off, or an interactive lesson); never with a game in progress or in a broadcast.
 _Avoid_: page, tab, DOM
 
+**Punish**:
+The player takes the other side after the compared move, in lichess's own practice mode, and looks for the reply that punishes it. Offered when that move hands the opponent the better game (`punishable` in `src/request.ts`). The explanation stays hidden meanwhile.
+_Avoid_: puzzle, training, guess
+
 ## Prompt
 
 **Sheet legend**:

@@ -31,6 +31,9 @@ a reason.
 
 Click a blue move in the answer to play its line on the lichess board. "Back to position" takes you back.
 
+After a losing move you can punish it yourself: the board turns round, and you look for the reply against
+lichess's own engine before you read the explanation.
+
 No mistake to explain, only a position? The Plan tab finds a plan for the side to move: a goal, a few
 steps with the engine's moves, and why it works. The first move and the squares the plan aims at are
 drawn on the board.
@@ -84,6 +87,7 @@ prefers one move over another, and what plan its best line follows.
   last move played, the next few moves of the line, the id of the game or study chapter and the username
   from the open lichess tab. After an explanation, reads the board again to prepare the next moves. Plays a
   line the user clicks, draws the answer's and the plan's arrows and circles on that board, and clears them.
+  When the user clicks Punish, plays the losing move there and starts lichess's own practice mode.
 - `storage`: stores, on this computer only (`chrome.storage.local`, not synced), the user's Anthropic API
   key, their settings, their recent answers, and short notes on the reasons already given in recent games.
 - Host permission `https://lichess.org/*`: needed to read the board from lichess tabs and to call
