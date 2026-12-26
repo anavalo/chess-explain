@@ -15,7 +15,9 @@ When you click **Explain** or **Find plan**, the extension reads from the liches
 - your lichess username, as shown on the page.
 
 It reads nothing from other sites, and nothing from the board until you click one of these buttons. After
-an explanation it reads the board again and repeats the fair-play check, to prepare the next moves.
+an explanation it reads the board again and repeats the fair-play check, to prepare the next moves. The
+**Punish** button under an explained move also reads the board and repeats that check; nothing from that
+click goes to Anthropic.
 
 ## Where data goes
 
