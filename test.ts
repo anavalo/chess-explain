@@ -642,6 +642,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
     const c = Object.assign(page.ctrl, {
       practice: undefined as object | undefined, side: bottom,
       bottomColor: () => c.side, flip: () => { c.side = c.side === 'white' ? 'black' : 'white'; },
+      redraw: () => { c.shown = !!c.practice; }, shown: true,
       togglePractice: (on: boolean) => { c.practice = on ? { from: c.path, bottom: c.side } : undefined; },
     });
     const list = c.playUciList;
@@ -652,15 +653,24 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
     assert.deepEqual([c.path, c.side, c.practice], ['d2d4', 'black', { from: 'd2d4', bottom: 'black' }]);
     if (left) c.practice = undefined; // ended from lichess's own menu
     await board.play(start, '', []);
-    assert.deepEqual([c.path, c.side, c.practice], ['', bottom, undefined]);
+    assert.deepEqual([c.path, c.side, c.practice, c.shown], ['', bottom, undefined, false]);
+    c.flip(); // the player's own turn of the board stays
+    await board.play(start, '', []);
+    assert.notEqual(c.side, bottom);
+    c.flip();
     // where lichess does not start it: an error, and the board as it was
     c.togglePractice = () => {};
     await assert.rejects(board.punish(start, '', 'd2d4'), /could not start its practice mode/);
     assert.deepEqual([c.path, c.side], ['', bottom]);
-    // never in a study: the moves would be saved
+    // a study: no practice of ours, and one that is running there is the chapter's own, so a line leaves it on
+    c.togglePractice = on => { c.practice = on ? {} : undefined; };
     c.study = {};
     assert.equal((await board.read()).practice, false);
     await assert.rejects(board.punish(start, '', 'd2d4'), /could not start its practice mode/);
+    assert.equal(c.practice, undefined);
+    c.practice = {};
+    await board.play(start, '', []);
+    assert.ok(c.practice);
   }
   // shapes: added to lichess's own on the position they belong to, kept when lichess rebuilds the board, then cleared
   page = fakePage();
@@ -681,13 +691,22 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   // the background clears them when the panel closes, with its own bundle's text
   await board.draw([[start, [arrow]]]);
   await lichessBoard(shipped('background.js')).clear();
+  // the move list: one style rule, which holds only while lichess's practice box is on the page, gone when shown again
+  const styles: { id?: string; textContent?: string; remove(): void }[] = [];
+  Object.assign(globalThis.document, { getElementById: (id: string) => styles.find(s => s.id === id), head: { append: (s: typeof styles[0]) => styles.push(s) },
+    createElement: () => { const s = { remove: () => void styles.splice(styles.indexOf(s), 1) }; return s; } });
+  await board.hide(true);
+  await board.hide(true);
+  assert.deepEqual(styles.map(s => s.textContent), ['main.analyse:has(.practice-box) .analyse__moves { visibility: hidden; }']);
+  await lichessBoard(shipped('background.js')).hide(false);
+  assert.equal(styles.length, 0);
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto']);
   delete (globalThis as { window?: object }).window;
   delete (globalThis as { document?: object }).document;
 }
 // a compared move the player may punish: it hands over the game; not one from a won, lost or level position to another
-assert.deepEqual([[100, -300], [300, -10000], [733, 315], [-400, -900], [30, -30]].map(([before, after]) => punishable(before, after)),
-  [true, true, false, false, false]);
+assert.deepEqual([[100, -300], [300, -10000], [733, 315], [-400, -900], [30, -30], [-100, -150]].map(([before, after]) => punishable(before, after)),
+  [true, true, false, false, false, false]);
 // one Messages API call: the system prompt, the sheet as the user message, the reply's text
 let sent!: Record<string, unknown>;
 globalThis.fetch = (async (url, { body }: RequestInit) => ((sent = JSON.parse(body as string)),
@@ -992,7 +1011,7 @@ for (const by of ['material', 'mate', null] as const) {
     const at = (fen: string, path: string, more?: Partial<BoardPosition>): BoardPosition => ({ fen, path, best: undefined, next: undefined, user: 'fable6', game: 'g1', ahead: [], last: null, practice: true, ...more });
     const log: unknown[] = [];
     let here: BoardPosition, front = 1;
-    const board: PanelBoard = { tab: 1, read: async () => (log.push('read'), here), play: async (...line) => void log.push(['play', ...line]) };
+    const board: PanelBoard = { tab: 1, read: async () => (log.push('read'), here), play: async (...line) => void log.push(['play', ...line]), punish: async (...line) => void log.push(['punish', ...line]) };
     const requests = panelRequests({ storage, version: '0.71', engines: async () => eng,
       activeBoard: async () => (await new Promise(setImmediate), { ...board, tab: front }) }); // another tab may show the same game
     const asked: string[] = [], writer: Llm = async (system, facts, model) => (system === PICKER ? '[]' : (asked.push(model), `Answer ${asked.length}.`));
@@ -1102,7 +1121,7 @@ for (const by of ['material', 'mate', null] as const) {
       events.push('lichess');
       return Response.json(id === 'zz_no_such_user_zz' ? [] : [{ id, playing: id === 'in_a_game' }]);
     };
-    const board: PanelBoard = { tab: 1, read: async () => here, play: async () => {} };
+    const board: PanelBoard = { tab: 1, read: async () => here, play: async () => {}, punish: async (...line) => void events.push(['punish', ...line].join(' ')) };
     const llm: Llm = async (system, facts) => (system === PICKER ? '[]' : system === PROPOSER ? proposer : (events.push('llm'), written.push(facts as ExplainerSheet), reply()));
     const door = (version = '0.81', store: Store = storage) => panelRequests({ storage: store, version, engines: async () => (events.push('engines'), eng), activeBoard: async () => null });
     const requests = door(), m1 = { move: '', depth: false, model: 'm1' };
@@ -1126,6 +1145,7 @@ for (const by of ['material', 'mate', null] as const) {
     assert.deepEqual(events, ['Checking you are not in a game', 'lichess', 'get', 'get', 'Starting Stockfish', 'engines', 'Analysing e4', 'Asking Claude',
       'llm', 'get', 'set', 'get', 'set']);
     assert.deepEqual([first.result.text, first.result.rows.map(r => r.move), first.saved], ['Reason 1.', ['d4', 'e4'], false]);
+    assert.deepEqual(first.result.rows.map(r => [r.kind, r.punish]), [['best', undefined], ['compared', false]]); // worse, but no losing move
     events.length = 0;
     const second = (await requests.explain(board, llm, m1, { onStep: s => events.push(s) }))!;
     assert.deepEqual([events, second.result.text, second.result.note, second.saved], [['Checking you are not in a game', 'lichess', 'get'], 'Reason 1.', 'Saved answer.', true]);
@@ -1134,7 +1154,8 @@ for (const by of ['material', 'mate', null] as const) {
     for (const [user, why] of [[undefined, /Log in to lichess/], ['zz_no_such_user_zz', /Unknown lichess user/], ['in_a_game', /You are playing a game on lichess/],
       ['in_corr', /You are playing a game on lichess/], ['fable6', /Could not verify you are not in a game \(HTTP 500\)/]] as const) {
       down = user === 'fable6';
-      for (const ask of [() => explain({ ...base, user }), () => explain(at(1, { user })), () => (here = at(2, { user }), requests.plan(board, llm, { model: 'm1' }))]) {
+      for (const ask of [() => explain({ ...base, user }), () => explain(at(1, { user })), () => (here = at(2, { user }), requests.plan(board, llm, { model: 'm1' })),
+        () => (here = at(0, { user }), requests.punish(board, base, 'e4'))]) {
         events.length = 0;
         s0 = searches();
         await assert.rejects(ask(), why);
@@ -1142,6 +1163,13 @@ for (const by of ['material', 'mate', null] as const) {
       }
     }
     down = false;
+    // punish: the player's side is checked as for a request, then the board gets the move; nothing where practice cannot run
+    here = base;
+    events.length = 0;
+    await requests.punish(board, base, 'e4');
+    here = at(0, { practice: false });
+    await assert.rejects(requests.punish(board, base, 'e4'), /no practice mode here/);
+    assert.deepEqual(events, ['lichess', `punish ${base.fen} ${base.path} e2e4`]);
 
     // the saved answers. Another best, depth, model or release asks afresh
     served(await explain(base), 'Reason 1.');
@@ -1319,6 +1347,7 @@ try {
 
   // regression positions: the facts must carry the point a good answer makes
   r = await ask('1r3rk1/p1p2ppp/bb1q4/3p4/BP1Pn3/2P1B3/P4PPP/RN1QR1K1 b - - 4 16', 'Bc4', 'c7c6');
+  assert.equal(r.result.rows[1].punish, true); // Black's own losing move: the evals are the mover's, for either side
   assert.equal(facts.opponent_threat!.move, 'f3'); // White threatens f3; c6 prepares Bc7 and Qxh2#
   assert.match(facts.alternative.if_opp_plays_the_threat_at_once!, /you Bc7 \[threatens Qxh2#\]/);
   assert.ok(r.result.lines.includes(facts.alternative.if_opp_plays_the_threat_at_once!)); // a link may play the threat line too

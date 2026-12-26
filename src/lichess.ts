@@ -1,9 +1,9 @@
 // The lichess board: everything the extension knows about lichess's page. It is read and written through lichess's own
-// analysis controller (window.site.analysis), never the page's markup, and only where lichess allows its engine or
-// in a study (see readPage); never with a game in progress.
+// analysis controller (window.site.analysis), never the page's markup (but for one style rule, see hideMoves), and only
+// where lichess allows its engine or in a study (see readPage); never with a game in progress.
 //
-// readPage, playLine, startPractice and showShapes run inside the lichess tab. chrome.scripting sends each one as source text, the
-// text esbuild wrote into the bundle, so each must stand alone there: no name from this file and no helper of the
+// readPage, playLine, startPractice, hideMoves and showShapes run inside the lichess tab. chrome.scripting sends each
+// one as source text, the text esbuild wrote into the bundle, so each must stand alone there: no name from this file and no helper of the
 // build may appear in its body (test.ts builds the bundle and runs each one from that text).
 import { NODES } from './explain.ts';
 
@@ -26,12 +26,13 @@ export interface Shape { orig: string; dest?: string; brush: string }
 /** Shapes by the position they belong to: [fen, its shapes]. */
 export type BoardShapes = [fen: string, shapes: Shape[]][];
 /** Runs `func` in one lichess page with `args` and resolves to its result (see lichessBoard). */
-export type Run = <Args extends (string | number | string[] | BoardShapes)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
+export type Run = <Args extends (string | number | boolean | string[] | BoardShapes)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
 /** What lichessBoard() returns. */
 export interface LichessBoard {
   read(): Promise<BoardPosition>;
   play(fen: string, path: string, ucis: string[]): Promise<void>;
   punish(fen: string, path: string, uci: string): Promise<void>;
+  hide(on: boolean): Promise<void>;
   draw(shapes: BoardShapes): Promise<void>;
   clear(): Promise<void>;
 }
@@ -60,13 +61,14 @@ interface AnalysisCtrl {
   togglePractice?: (on: boolean) => void;
   flip?: () => void;
   bottomColor?: () => string;
+  redraw?: () => void;
   chessExplainWrapped?: boolean;
 }
 declare global {
   interface Window {
     site?: { analysis?: AnalysisCtrl; sound: { move?: (...args: TreeNode[]) => void } };
     chessExplainShapes?: BoardShapes;
-    chessExplainBottom?: string; // the side at the bottom before startPractice turned the board
+    chessExplainBottom?: string; // the side at the bottom before startPractice turned the board, until it is turned back
   }
 }
 
@@ -116,18 +118,18 @@ function readPage(minNodes: number): BoardPosition | { error: string } {
     `ucis` from there, as a click on a move of lichess's engine line does. Lichess adds the moves all at once and sounds
     each one, so the sounds are held back and only the last one plays. With no `ucis` it only goes to the position.
     A running practice mode ends first, or lichess's engine would answer the moves, and a board startPractice turned
-    turns back.
+    turns back. Not in a study: there practice may be the chapter's own exercise.
     Returns an error message, or nothing. */
 function playLine(fen: string, path: string, ucis: string[]): string | undefined {
   const ctrl = window.site?.analysis;
   if (!ctrl?.node) return 'Open a lichess analysis board or study to play the line on the board.';
   const bottom = window.chessExplainBottom;
   window.chessExplainBottom = undefined;
-  if (ctrl.practice) ctrl.togglePractice?.(false);
+  if (ctrl.practice && !ctrl.study) ctrl.togglePractice?.(false);
   if (bottom && ctrl.bottomColor?.() !== bottom) ctrl.flip?.();
   if (ctrl.node.fen !== fen) ctrl.userJumpIfCan(path);
   if (ctrl.node.fen !== fen) return 'Could not go back to the explained position. Go there and try again.';
-  if (!ucis.length) return;
+  if (!ucis.length) return ctrl.redraw?.() as undefined; // or the practice box stays on the page
   const sound = window.site!.sound, move = sound?.move;
   let last: TreeNode[] | undefined;
   if (move) sound.move = (...args) => (last = args);
@@ -148,10 +150,23 @@ function startPractice(): string | undefined {
   const ctrl = window.site?.analysis, failed = 'Lichess could not start its practice mode here.';
   if (!ctrl || ctrl.study || !ctrl.isCevalAllowed?.() || !ctrl.togglePractice || !ctrl.flip || !ctrl.bottomColor) return failed;
   const bottom = ctrl.bottomColor(), turn = ctrl.node.fen.split(' ')[1] === 'w' ? 'white' : 'black';
-  window.chessExplainBottom = bottom;
-  if (bottom !== turn) ctrl.flip();
+  if (bottom !== turn) {
+    window.chessExplainBottom = bottom;
+    ctrl.flip();
+  }
   ctrl.togglePractice(true);
   if (!ctrl.practice || ctrl.bottomColor() !== turn) return failed;
+}
+
+/** In the lichess tab: hides lichess's move list while its practice mode shows, or shows it again. The list holds the
+    game's own reply and, on an analysed game, the best one ("Blunder. Qxg6 was best."). */
+function hideMoves(on: boolean) {
+  document.getElementById('chess-explain-hide')?.remove();
+  if (!on) return;
+  const style = document.createElement('style');
+  style.id = 'chess-explain-hide';
+  style.textContent = 'main.analyse:has(.practice-box) .analyse__moves { visibility: hidden; }';
+  document.head.append(style);
 }
 
 /** In the lichess tab: draws `shapes` (chessground arrows and circles) on lichess's auto-shape layer, which studies
@@ -182,12 +197,13 @@ function showShapes(shapes: BoardShapes) {
 
 /** The lichess board behind `run(func, args)`, which runs a function in one lichess page and resolves to its result:
     inTab() in the extension, a direct call on a fake page in the tests.
-    - read(): {fen, path, best, next, user, ahead, last, game}; throws, with the reason worded for the user, where there is no analysis
+    - read(): {fen, path, best, next, user, ahead, last, game, practice}; throws, with the reason worded for the user, where there is no analysis
       board or the rule (see readPage) says no. The one place that rule is decided.
     - play(fen, path, ucis): plays a line from a position a read returned, or with no moves only goes there; throws
       when the board cannot get back there.
     - punish(fen, path, uci): plays the losing move `uci` from there and hands the player the other side, in lichess's
       practice mode; play() ends it. Throws, with the board back on the position, where lichess cannot start it.
+    - hide(on): lichess's move list hidden while its practice mode shows, or shown again.
     - draw(shapes) / clear(): an answer's or a plan's shapes, each shown while the board is on its position. */
 export function lichessBoard(run: Run): LichessBoard {
   return {
@@ -207,6 +223,7 @@ export function lichessBoard(run: Run): LichessBoard {
       await this.play(fen, path, []);
       throw new Error(error);
     },
+    hide: on => run(hideMoves, [on]),
     draw: shapes => run(showShapes, [shapes]),
     clear: () => run(showShapes, [[]]),
   };

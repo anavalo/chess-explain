@@ -121,16 +121,25 @@ function redraw(draw: () => void) {
   if (at >= 0) mark(links()[at]);
 }
 
-/** The player is hunting for the reply that punishes the compared move (see punish): the explanation and its shapes on
-    the board, which name it, stay hidden until the player shows them or goes back to the position. */
-let hunting = false;
-function hunt(on: boolean) {
+/** The player is hunting for the reply that punishes the compared move (see punish): what names it, the explanation, its
+    shapes on the board and lichess's move list, stays hidden until the player shows it or goes back to the position. */
+let hunting = false, hid: TabBoard | null = null; // the board whose move list is hidden
+async function hunt(on: boolean) {
   if (hunting === on) return;
-  const had = outs.explain.contains(document.activeElement); // the clicked button hides: the focus goes to its opposite
+  const from = document.activeElement?.closest(on ? '.punish' : '.hunt'); // the clicked button hides
   hunting = on;
   outs.explain.classList.toggle('hunting', on);
-  if (had) outs.explain.querySelector<HTMLElement>(on ? '.hunt .link' : '.punish')?.focus();
-  return syncShapes();
+  if (from) focusOn(on ? '.hunt' : '.answer');
+  const board = on ? await activeBoard() : hid;
+  hid = on ? board : null;
+  await syncShapes();
+  await board?.hide(on).catch(console.error);
+}
+/** Puts the focus on a box of the Explain view, not on a button in it: a second Enter must not press that. */
+function focusOn(box: string) {
+  const e = outs.explain.querySelector<HTMLElement>(box);
+  if (e) e.tabIndex = -1;
+  e?.focus();
 }
 
 /** Plays the losing move `san` from b's position on the lichess board and hands the player the other side. */
@@ -140,7 +149,7 @@ async function punish(area: HTMLElement, b: BoardPosition, san: string) {
     const board = await activeBoard();
     if (!board) throw new Error('Switch to the lichess tab to play it.');
     await hunt(true); // before the move is on the board: its shapes show the reply
-    await board.punish(b.fen, b.path, sanToUci(b.fen, [san])[0]);
+    await requests.punish(board, b, san);
     area.querySelector('.error')?.remove();
     say('Your move on the lichess board.');
   } catch (e) {
@@ -195,7 +204,7 @@ function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: B
   if (!bad) return;
   el('button', 'quiet punish', { text: `Punish ${bad.move} yourself` }).onclick = () => punish(area, b, bad.move);
   const card = el('div', 'card hunt');
-  el('p', '', { text: `You have ${side === 'w' ? 'Black' : 'White'} now. Find the reply that punishes ${bad.move} and play on: lichess's engine plays the other side and grades your moves.` }, card);
+  el('p', '', { text: `You have ${side === 'w' ? 'Black' : 'White'} now. Find the reply that punishes ${bad.move} and play on: lichess's engine plays the other side and grades your moves. The explanation and lichess's move list are hidden.` }, card);
   el('button', 'link', { text: 'Show the explanation' }, card).onclick = () => hunt(false);
 }
 
@@ -218,15 +227,16 @@ type View = 'explain' | 'plan';
 const view = () => document.querySelector<HTMLInputElement>('input[name="view"]:checked')!.value as View;
 const shapes: Record<View, { on: TabBoard; shapes: BoardShapes } | null> = { explain: null, plan: null };
 let lit: TabBoard | null = null, port: chrome.runtime.Port | null = null;
-/** Tells the background which tab is drawn on: it clears that board when this port closes, i.e. when the panel closes.
-    Chrome also stops an idle background after 30 s, which closes the port: while a board is drawn on, connect again. */
+/** Tells the background which tab is drawn on or has its move list hidden: it undoes that when this port closes, i.e.
+    when the panel closes. Chrome also stops an idle background after 30 s, which closes the port: then connect again. */
 function hold() {
+  const held = lit ?? hid;
   if (!port) {
-    if (!lit) return;
+    if (!held) return;
     port = chrome.runtime.connect({ name: 'panel' });
     port.onDisconnect.addListener(() => { port = null; hold(); });
   }
-  port.postMessage(lit?.tab ?? null);
+  port.postMessage(held?.tab ?? null);
 }
 async function syncShapes() {
   const now = hunting && view() === 'explain' ? null : shapes[view()], old = lit;
@@ -289,10 +299,12 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   }
   if (!got) return;
   const { result, b } = got;
+  const onCard = document.activeElement?.closest('.hunt');
   redraw(() => {
     out.replaceChildren();
     render(result, b);
   });
+  if (onCard) focusOn('.hunt');
   say('Answer ready.');
   await show('explain', board, result);
   // a typed move is asked about once: left in the box, it would also be the next position's compared move
@@ -345,7 +357,7 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: Vie
     await task(llmWith(apiKey), board);
   } catch (e) {
     console.error(e);
-    out.replaceChildren();
+    if (!hunting || name === 'plan') out.replaceChildren(); // the player still needs the way back
     error((e as Error).message);
   } finally {
     setBusy(false);

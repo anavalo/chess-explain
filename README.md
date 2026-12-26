@@ -75,10 +75,10 @@ The checks that passed are also drawn on the lichess board, where the answer nam
 for what your piece attacks or guards, a red one for your opponent's, a yellow circle around a piece with no
 defender. Each belongs to one position, so the arrows change as you play the answer's lines. They are never saved to a study.
 
-After a move that hands the opponent the better game, the panel offers **Punish it yourself**. It plays that move on the
-lichess board, turns the board round and starts lichess's own practice mode: you find the reply that punishes the move and
-play on against lichess's engine, which grades your moves. The explanation and its arrows stay hidden until you ask for
-them. "Back to position" ends it. It costs no LLM call. It is not offered in a study, where the moves would be saved.
+After a move that hands the opponent the better game, the panel offers a button to punish it yourself. It plays that
+move on the lichess board, puts the other side at the bottom and starts lichess's own practice mode: you find the reply
+that punishes the move and play on against lichess's engine, which grades your moves. The explanation, its arrows and
+lichess's move list stay hidden until you ask for them. "Back to position" ends it. It costs no LLM call. It is not offered in a study, where the moves would be saved.
 
 An explanation may end with a rule of thumb from the chess books, when one fits what differs between the two
 moves: a `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A
@@ -115,8 +115,8 @@ red to attack, green to occupy. They are only drawn, never saved to a study.
 Using engine help during a game you are playing is cheating, and this tool would rather not be your
 accomplice. chess-explain works where lichess itself allows its engine (analysis boards, studies,
 finished games), and in a study where lichess has it turned off (computer analysis disabled, or an
-interactive lesson). It never works with a game in progress or in a broadcast. Before every explanation
-and every plan the panel asks lichess's public API whether your account is playing a game, correspondence games included. If you are, or if it cannot tell (logged out, network error), it refuses. Go finish
+interactive lesson). It never works with a game in progress or in a broadcast. Before every explanation,
+every plan and every move you punish, the panel asks lichess's public API whether your account is playing a game, correspondence games included. If you are, or if it cannot tell (logged out, network error), it refuses. Go finish
 your game. It will still be a blunder afterwards, and we can talk about it then.
 
 ## Installation

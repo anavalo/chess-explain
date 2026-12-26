@@ -77,8 +77,8 @@ export interface Stored { answers?: SavedAnswer[]; reasons?: [game: string, entr
 /** The storage: chrome.storage.local, or a test's stand-in. */
 export interface Store { get(key: keyof Stored): Promise<Stored>; set(items: Stored): Promise<void> }
 
-/** The board a panel request runs on: a lichessBoard with its tab's id (read and play are all it needs). */
-export type PanelBoard = Pick<TabBoard, 'tab' | 'read' | 'play'>;
+/** The board a panel request runs on: a lichessBoard with its tab's id (read, play and punish are all it needs). */
+export type PanelBoard = Pick<TabBoard, 'tab' | 'read' | 'play' | 'punish'>;
 /** What panelRequests() is handed. */
 export interface PanelSetup {
   storage: Store;
@@ -390,6 +390,8 @@ function gameReasons(storage: Store) {
     - plan(board, llm, {model, at}, {onStep}): findPlan() for the board's position; with `at` ({fen, path}, an
       about-equal verdict's position) the board goes there first. Its plan sheet is the sheets' plan(): the builds
       ahead are stopped before its searches start, and none starts while it runs. Resolves to {result, b}.
+    - punish(board, b, move): plays the losing `move` (SAN) from b's position and starts lichess's practice mode for the
+      other side, once the board allows it and lichess confirms the user is not in a game. It may run beside a request.
     - stopAhead(): stops the builds ahead (another tab came to the front). */
 export function panelRequests({ storage, version, engines, activeBoard }: PanelSetup) {
   const sheets = sheetCache(), answers = savedAnswers(storage, version), reasons = gameReasons(storage);
@@ -413,6 +415,12 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
   };
   return {
     stopAhead: () => sheets.stop(),
+    async punish(board: PanelBoard, b: BoardPosition, move: string) {
+      const { practice, user } = await board.read();
+      if (!practice) throw new Error('Lichess has no practice mode here. Use its analysis board or a finished game, not a study.');
+      await checkNotPlaying(user);
+      await board.punish(b.fen, b.path, sanToUci(b.fen, [move])[0]);
+    },
     async explain(board: PanelBoard, llm: Llm, { move, depth, model = MODEL, again = null }: ExplainAsk, { onStep = () => {}, onSheet, onText }: ExplainHooks = {}): Promise<ExplainGot | null> {
       const got = await one(async () => {
         // the board is read either way, so its page rule and the logged-in user are the current ones
