@@ -435,6 +435,10 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     ['rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR', { orig: 'd5', dest: 'e4', brush: 'red' }],
     ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR', { orig: 'a1', brush: 'yellow' }]]);
   assert.deepEqual(at('Only d4 is named.'), []);
+  // the player is the side to move: with Black to move, Black's piece is green and White's red
+  const black = { fen: 'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 2', side_to_move: 'Black' as const };
+  const both = verify(black, [{ concept: 'c', claim: 'c', checks: [check('start', 'attacks', { from: 'd5', to: 'e4' }, true), check('start', 'attacks', { from: 'd4', to: 'e5' }, true)] }]);
+  assert.deepEqual(explainShapes(black, both, 'd5 e4 d4 e5')[0][1].map(s => s.brush), ['green', 'red']);
   const six = [...'abcfgh'].map(f => ({ ...held[0], checks: [{ pos: 'start', op: 'attacks', args: { from: `${f}2`, to: `${f === 'a' ? 'b' : f === 'h' ? 'g' : String.fromCharCode(f.charCodeAt(0) + 1)}3` }, expect: true, value: true, ok: true }] }));
   assert.equal(explainShapes(facts, six, 'a2 b3 b2 c3 c2 d3 f2 g3 g2 h3 h2')[0][1].length, 4);
 }
@@ -635,7 +639,8 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   page = fakePage();
   const arrow = { orig: 'e2', dest: 'e4', brush: 'green' };
   const circle = { orig: 'e4', brush: 'yellow' };
-  await board.draw([[start, [arrow]], [other, [circle]]]);
+  // (a position is its board: the move counters may differ)
+  await board.draw([[start, [arrow]], [other.replace('0 1', '7 31'), [circle]]]);
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto', arrow]);
   page.ctrl.userJumpIfCan('zz');
   page.ctrl.setAutoShapes();
@@ -1345,6 +1350,12 @@ try {
   assert.deepEqual(split, [[PROPOSER, 'm1'], [systemFor(true), 'm2'], [PICKER, 'm1'], [systemFor(true), 'm2'], [PICKER, 'm1']]);
   assert.deepEqual([r.read, r.concepts], [true, [{ concept: 'king', claim: 'Your king is on g1.', checked: ['now, before your move: your king on g1'] }]]);
   assert.equal(r.result.note, null);
+  // an idea with an attack the text names: its shape is in the result, on the position it was checked in, with its key
+  const drawing = await explainMove(engines, { fen: r.facts.fen, move: 'e4', best: 'b2a1' }, async system => (system === PROPOSER
+    ? JSON.stringify([{ concept: 'diagonal', claim: 'x', checks: [{ pos: 'start', op: 'attacks', args: { from: 'g2', to: 'e4' }, expect: true }] }])
+    : 'Your bishop on g2 already covers e4.'), { depth: true, sheet: async () => r.facts });
+  assert.deepEqual(drawing.result.shapes, [[r.facts.fen, [{ orig: 'g2', dest: 'e4', brush: 'green' }]]]);
+  assert.match(drawing.result.note!, /^On the board/);
   assert.equal(r.facts, facts);
   const order = Object.keys(facts);
   assert.equal(order[order.indexOf('pawn_plan_only_in_better_line') + 1], 'verified_concepts');

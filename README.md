@@ -72,7 +72,7 @@ what it attacks, whether a pawn can ever cover a square. The extension runs ever
 throws away any idea with a check that does not hold, then writes the answer with the ideas that passed.
 
 The checks that passed are also drawn on the lichess board, where the answer names their squares: a green arrow
-for what your piece attacks, a red one for what your opponent's attacks, a yellow circle around a piece with no
+for what your piece attacks or guards, a red one for your opponent's, a yellow circle around a piece with no
 defender. Each belongs to one position, so the arrows change as you play the answer's lines. They are never saved to a study.
 
 An explanation may end with a rule of thumb from the chess books, when one fits what differs between the two

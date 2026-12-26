@@ -15,7 +15,11 @@ chrome.tabs.onUpdated.addListener((tabId, _, tab) => sync(tabId, tab.url));
 // lichess tabs that were open before the extension was installed or the browser restarted
 chrome.tabs.query({ url: `${LICHESS}*` }).then(tabs => tabs.forEach(t => sync(t.id!, t.url)));
 
-// Explain and Find plan draw on the lichess board; when the panel closes, its port drops: clear the shapes in every lichess tab.
-chrome.runtime.onConnect.addListener(port => port.name === 'panel' && port.onDisconnect.addListener(async () => {
-  for (const t of await chrome.tabs.query({ url: `${LICHESS}*` })) lichessBoard(inTab(t.id!)).clear().catch(() => {});
-}));
+// Explain and Find plan draw on the lichess board: the panel says on which tab (see hold() in panel.ts). When the panel
+// closes, its port drops: clear the shapes there. Another tab's panel keeps its own.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'panel') return;
+  let tab: number | null = null;
+  port.onMessage.addListener((t: number | null) => { tab = t; });
+  port.onDisconnect.addListener(() => { if (tab !== null) lichessBoard(inTab(tab)).clear().catch(() => {}); });
+});

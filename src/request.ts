@@ -229,7 +229,7 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
   .flatMap(l => [l.line_with_evals, l.if_opp_plays_the_threat_at_once])
   .concat(prepares ? [prepares.line_if_played_at_once, prepares.follow_up_fails].filter(Boolean).join('\n') : undefined).filter((l): l is string => !!l);
 
-const SHAPES_KEY = "On the board: green arrows are your attacks, red ones your opponent's. A yellow circle marks a piece with no defender.";
+const SHAPES_KEY = "On the board, here and along the lines: green arrows show what your pieces attack or guard, red ones your opponent's. A yellow circle marks a piece with no defender.";
 
 /** The Explain task. {fen, move, best} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
     compare against (SAN or UCI), best: lichess's top move (UCI, optional). The sheet comes from `sheet(engines, fen,

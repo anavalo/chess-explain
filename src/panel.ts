@@ -9,8 +9,6 @@ import type { BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 // Each view (Explain, Plan) keeps its own answer; `out` is the one the running request writes to.
 const outs = { explain: document.getElementById('out-explain')!, plan: document.getElementById('out-plan')! };
 let out = outs.explain;
-// the background clears the board's shapes when this port closes, i.e. when the panel closes
-chrome.runtime.connect({ name: 'panel' });
 
 // Both Stockfish builds run as Web Workers for as long as the panel is open. Their threads need
 // SharedArrayBuffer, so the panel must be cross-origin isolated (the manifest's COOP/COEP keys).
@@ -179,15 +177,28 @@ const activeBoard = async (): Promise<TabBoard | null> => {
 };
 
 // The views: Explain and Plan. A view's board shapes are drawn only while it shows, on the board its answer was asked
-// for: another tab may be the active one by the time the answer arrives. `lit` is the board drawn on last.
+// for: another tab may be the active one by the time the answer arrives. `lit` is the board drawn on.
 type View = 'explain' | 'plan';
 const view = () => document.querySelector<HTMLInputElement>('input[name="view"]:checked')!.value as View;
 const shapes: Record<View, { on: TabBoard; shapes: BoardShapes } | null> = { explain: null, plan: null };
-let lit: TabBoard | null = null;
+let lit: TabBoard | null = null, port: chrome.runtime.Port | null = null;
+/** Tells the background which tab is drawn on: it clears that board when this port closes, i.e. when the panel closes.
+    Chrome also stops an idle background after 30 s, which closes the port: while a board is drawn on, connect again. */
+function hold() {
+  if (!port) {
+    if (!lit) return;
+    port = chrome.runtime.connect({ name: 'panel' });
+    port.onDisconnect.addListener(() => { port = null; hold(); });
+  }
+  port.postMessage(lit?.tab ?? null);
+}
 async function syncShapes() {
   const now = shapes[view()], old = lit;
   lit = now && now.on;
-  if (old && old.tab !== lit?.tab) await old.clear().catch(console.error);
+  hold();
+  // nothing drawn by this panel: what an earlier one left on the board in front goes too
+  if (!now) await (old ?? await activeBoard())?.clear().catch(console.error);
+  else if (old && old.tab !== now.on.tab) await old.clear().catch(console.error);
   if (now) await now.on.draw(now.shapes).catch(console.error);
 }
 document.getElementById('view')!.onchange = () => {

@@ -260,8 +260,8 @@ export async function withPlan(facts: Omit<PlanFacts, 'also_good'>, llm: Llm, mo
 }
 
 /** The shapes Explain draws on the lichess board, by position: what the checks of the ideas that held (`held`, see
-    withConcepts) say there, when the answer's `text` names the squares. An arrow for a piece that attacks a square, green
-    for the player's own piece and red for the opponent's; a yellow circle for a piece with no defender. The first 4
+    withConcepts) say there, when the answer's `text` names the squares. An arrow for a piece that attacks a square or guards
+    its own piece there, green for the player's own piece and red for the opponent's; a yellow circle for a piece with no defender. The first 4
     of a position, in idea order. */
 export function explainShapes(sheet: LineSheet, held: Verified[], text: string): BoardShapes {
   const posOf = positions(sheet), boards = new Map<string, BoardShapes[number]>();
