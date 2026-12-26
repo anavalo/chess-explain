@@ -22,13 +22,15 @@ export interface BoardPosition {
 }
 /** A chessground shape: an arrow (orig to dest) or a circle (orig only). */
 export interface Shape { orig: string; dest?: string; brush: string }
+/** Shapes by the position they belong to: [fen, its shapes]. */
+export type BoardShapes = [fen: string, shapes: Shape[]][];
 /** Runs `func` in one lichess page with `args` and resolves to its result (see lichessBoard). */
-export type Run = <Args extends (string | number | string[] | Shape[] | null)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
+export type Run = <Args extends (string | number | string[] | BoardShapes)[], R>(func: (...args: Args) => R, args: Args) => Promise<R>;
 /** What lichessBoard() returns. */
 export interface LichessBoard {
   read(): Promise<BoardPosition>;
   play(fen: string, path: string, ucis: string[]): Promise<void>;
-  draw(fen: string, shapes: Shape[]): Promise<void>;
+  draw(shapes: BoardShapes): Promise<void>;
   clear(): Promise<void>;
 }
 /** A lichessBoard with its tab's id (see the panel's activeBoard). */
@@ -56,7 +58,7 @@ interface AnalysisCtrl {
 declare global {
   interface Window {
     site?: { analysis?: AnalysisCtrl; sound: { move?: (...args: TreeNode[]) => void } };
-    chessExplainShapes?: { board: string; shapes: Shape[] } | null;
+    chessExplainShapes?: BoardShapes;
   }
 }
 
@@ -124,19 +126,19 @@ function playLine(fen: string, path: string, ucis: string[]): string | undefined
 }
 
 /** In the lichess tab: draws `shapes` (chessground arrows and circles) on lichess's auto-shape layer, which studies
-    never save, while the board shows `fen`'s position; no `fen` clears them. Lichess redraws that layer on every move
+    never save, each while the board shows its position; an empty list clears them. Lichess redraws that layer on every move
     and engine update, so its chessground's setAutoShapes is wrapped to add ours each time, and so is the chessground
     lichess swaps in when it rebuilds the board. */
-function showShapes(fen: string | null, shapes: Shape[] | null) {
+function showShapes(shapes: BoardShapes) {
   const ctrl = window.site?.analysis;
-  window.chessExplainShapes = fen ? { board: fen.split(' ')[0], shapes: shapes! } : null;
+  window.chessExplainShapes = shapes;
   if (!ctrl?.chessground) return;
   const wrap = (cg: Chessground | undefined) => {
     if (!cg || cg.chessExplainWrapped) return;
     const own = cg.setAutoShapes.bind(cg);
     cg.setAutoShapes = auto => {
-      const ours = window.chessExplainShapes;
-      own(ours && ctrl.node.fen.split(' ')[0] === ours.board ? [...auto, ...ours.shapes] : auto);
+      const board = (fen: string) => fen.split(' ')[0], now = board(ctrl.node.fen);
+      own([...auto, ...(window.chessExplainShapes ?? []).filter(([fen]) => board(fen) === now).flatMap(([, ours]) => ours)]);
     };
     cg.chessExplainWrapped = true;
   };
@@ -155,7 +157,7 @@ function showShapes(fen: string | null, shapes: Shape[] | null) {
       board or the rule (see readPage) says no. The one place that rule is decided.
     - play(fen, path, ucis): plays a line from a position a read returned, or with no moves only goes there; throws
       when the board cannot get back there.
-    - draw(fen, shapes) / clear(): the plan's shapes, shown while the board is on `fen`. */
+    - draw(shapes) / clear(): an answer's or a plan's shapes, each shown while the board is on its position. */
 export function lichessBoard(run: Run): LichessBoard {
   return {
     async read() {
@@ -167,8 +169,8 @@ export function lichessBoard(run: Run): LichessBoard {
       const error = await run(playLine, [fen, path, ucis]);
       if (error) throw new Error(error);
     },
-    draw: (fen, shapes) => run(showShapes, [fen, shapes]),
-    clear: () => run(showShapes, [null, null]),
+    draw: shapes => run(showShapes, [shapes]),
+    clear: () => run(showShapes, [[]]),
   };
 }
 

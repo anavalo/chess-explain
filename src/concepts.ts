@@ -1,13 +1,14 @@
 // The deeper read, run before the answer when the panel's positional depth switch is on: the picked model proposes
 // concepts for a fact sheet, each backed by board checks; verify() runs the checks and drops a claim unless every one
 // holds; render() turns the survivors into the sheet field "verified_concepts" (checks in words, sides as your/opp's).
-import { SquareSet, attacks, between, opposite, parseSquare, makeSquare, squareFile, squareRank } from './chessops.ts';
+import { SquareSet, attacks, between, makeFen, opposite, parseSquare, makeSquare, squareFile, squareRank } from './chessops.ts';
 import { linePlies, position, play, sanToUci } from './explain.ts';
 import { enemyPawnCanAttack, isOutpost, route } from './features.ts';
 import { MODEL, PLANNER, PROPOSER, stepModels } from './prompt.ts';
 import type { Board, Color, Position, Square } from './chessops.ts';
 import type { FullFactSheet, Llm, PlanFacts, PlanLine, SheetLine, Side } from './explain.ts';
 import type { Owner } from './features.ts';
+import type { BoardShapes } from './lichess.ts';
 
 /** A check's args, as the model writes them: which ones a check reads depends on its op. */
 export interface CheckArgs { square?: string; from?: string; to?: string; side?: string; colour?: string; file?: string }
@@ -218,17 +219,17 @@ export function claimsIn<C extends Claim = ConceptClaim>(reply: string): C[] | n
 
 /** The deeper read's sheet: the proposer, `model`, suggests concepts for `facts` (one `llm(system, facts, model)` call, see answer()),
     verify() keeps those whose checks all hold, and they go in as "verified_concepts" right after ANCHOR, the slot the
-    concepts A/B tested. Returns {facts, concepts, read} (concepts null when no claim survived; read false when the reply
-    held no claim list). Throws when the sheet has no ANCHOR, so a renamed field fails the tests instead of dropping
+    concepts A/B tested. Returns {facts, concepts, held, read} (concepts null when no claim survived, held: the claims that
+    did, with their checks, for explainShapes(); read false when the reply held no claim list). Throws when the sheet has no ANCHOR, so a renamed field fails the tests instead of dropping
     the concepts. A sheet that already holds an earlier read's concepts loses them first: the proposer never sees them. */
-export async function withConcepts({ verified_concepts: old, ...facts }: DeepSheet, llm: Llm, model = stepModels(MODEL).ideas): Promise<{ facts: DeepSheet; concepts: VerifiedConcept[] | null; read: boolean }> {
+export async function withConcepts({ verified_concepts: old, ...facts }: DeepSheet, llm: Llm, model = stepModels(MODEL).ideas): Promise<{ facts: DeepSheet; concepts: VerifiedConcept[] | null; held: Verified[]; read: boolean }> {
   if (!(ANCHOR in facts)) throw new Error(`the fact sheet has no "${ANCHOR}" to put the verified concepts after`);
   const claims = claimsIn(await llm(PROPOSER, facts, model));
-  const concepts = claims ? render(facts, verify(facts, claims)) : null;
+  const held = verify(facts, claims ?? []).filter(c => c.verified), concepts = render(facts, held);
   // every key of facts copied in order, verified_concepts after ANCHOR: a whole DeepSheet once the loop is done
   const out: Partial<DeepSheet> = {};
   for (const [k, v] of Object.entries(facts)) { Reflect.set(out, k, v); if (k === ANCHOR) out.verified_concepts = concepts; }
-  return { facts: out as DeepSheet, concepts, read: claims !== null };
+  return { facts: out as DeepSheet, concepts, held, read: claims !== null };
 }
 const ANCHOR = 'pawn_plan_only_in_better_line';
 
@@ -258,13 +259,32 @@ export async function withPlan(facts: Omit<PlanFacts, 'also_good'>, llm: Llm, mo
   return { facts: out as Omit<PlanSheet, 'also_good'>, ideas, read: claims !== null };
 }
 
+/** The shapes Explain draws on the lichess board, by position: what the checks of the ideas that held (`held`, see
+    withConcepts) say there, when the answer's `text` names the squares. An arrow for a piece that attacks a square, green
+    for the player's own piece and red for the opponent's; a yellow circle for a piece with no defender. The first 4
+    of a position, in idea order. */
+export function explainShapes(sheet: LineSheet, held: Verified[], text: string): BoardShapes {
+  const posOf = positions(sheet), boards = new Map<string, BoardShapes[number]>();
+  for (const { pos: name, op, args = {}, value } of held.flatMap(c => c.checks)) {
+    const [orig, dest] = op === 'attacks' && value === true ? [args.from, args.to] : op === 'defenders' && value === 0 ? [args.square] : [];
+    if (!orig || !inText(orig, text) || dest && !inText(dest, text)) continue;
+    const pos = posOf(name), fen = makeFen(pos.toSetup()), [board] = fen.split(' ');
+    const [, shapes] = boards.get(board) ?? boards.set(board, [fen, []]).get(board)!;
+    if (shapes.length === 4 || shapes.some(s => s.orig === orig && s.dest === dest)) continue;
+    const own = pos.board.get(sq(orig))!.color === side(sheet.side_to_move);
+    shapes.push(dest ? { orig, dest, brush: own ? 'green' : 'red' } : { orig, brush: 'yellow' });
+  }
+  return [...boards.values()];
+}
+const inText = (square: string, text: string) => new RegExp(`(?<![a-h])${square}(?![0-9])`).test(text);
+
 /** The shapes Find plan draws on the lichess board: a green arrow for the plan's first move, and a circle on each idea
     target the plan's text names (the first 4, in idea order): red to attack, green to occupy. */
 export function planShapes(sheet: Pick<PlanFacts, 'fen' | 'best'>, ideas: PlanIdea[] | null, text: string): PlanShape[] {
   const [uci] = sanToUci(sheet.fen, [sheet.best.move]);
   const shapes: PlanShape[] = [{ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush: 'green' }], seen = new Set<string>();
   for (const { square, kind } of (ideas ?? []).flatMap(i => i.targets)) {
-    if (seen.size === 4 || seen.has(square) || !new RegExp(`(?<![a-h])${square}(?![0-9])`).test(text)) continue;
+    if (seen.size === 4 || seen.has(square) || !inText(square, text)) continue;
     seen.add(square);
     shapes.push({ orig: square, brush: kind === 'attack' ? 'red' : 'green' });
   }

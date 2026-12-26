@@ -83,7 +83,7 @@ prefers one move over another, and what plan its best line follows.
 - `scripting`: when the user clicks Explain or Find plan, reads the position, lichess's engine move, the
   last move played, the next few moves of the line, the id of the game or study chapter and the username
   from the open lichess tab. After an explanation, reads the board again to prepare the next moves. Plays a
-  line the user clicks, draws the plan's arrow and circles on that board, and clears them.
+  line the user clicks, draws the answer's and the plan's arrows and circles on that board, and clears them.
 - `storage`: stores, on this computer only (`chrome.storage.local`, not synced), the user's Anthropic API
   key, their settings, their recent answers, and short notes on the reasons already given in recent games.
 - Host permission `https://lichess.org/*`: needed to read the board from lichess tabs and to call

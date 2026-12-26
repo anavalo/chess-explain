@@ -19,7 +19,7 @@ import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
 import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
-import { CHECKS, claimsIn, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
+import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
 import type { Engine, Engines, FullFactSheet, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
 import type { BoardPosition, AheadSpot, Run, Shape } from './src/lichess.ts';
@@ -419,6 +419,25 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   assert.deepEqual([seen[0], again.facts.verified_concepts], [cSheet, again.concepts]);
   assert.equal(again.concepts![0].concept, 'centre');
 }
+// the shapes Explain draws: a held idea's attacks and undefended pieces, in the position each check names, when the text
+// names the squares; the opponent's in red, nothing twice, at most 4 a position
+{
+  const check = (pos: string, op: string, args: object, expect: string | number | boolean) => ({ pos, op, args, expect });
+  const { held, concepts, facts } = await withConcepts(cSheet, async () => JSON.stringify([
+    { concept: 'a', claim: 'a', checks: [check('better:1', 'attacks', { from: 'd4', to: 'e5' }, true), check('better:2', 'attacks', { from: 'd5', to: 'e4' }, true),
+      check('better:1', 'attacks', { from: 'd4', to: 'd5' }, false), check('better:1', 'attacks', { from: 'd4', to: 'c5' }, true)] },
+    { concept: 'b', claim: 'b', checks: [check('better:1', 'attacks', { from: 'd4', to: 'e5' }, true), check('start', 'defenders', { square: 'a1' }, 0), check('start', 'defenders', { square: 'd2' }, 4)] },
+    { concept: 'does not hold', claim: 'c', checks: [check('start', 'attacks', { from: 'b1', to: 'c3' }, true), check('start', 'piece_on', { square: 'e4' }, 'white pawn')] }]));
+  assert.deepEqual([held.map(c => c.concept), concepts!.length], [['a', 'b'], 2]);
+  const at = (text: string) => explainShapes(facts, held, text).map(([fen, s]) => [fen.split(' ')[0], ...s]);
+  assert.deepEqual(at('d4 hits e5, and d5 hits e4. The rook on a1 is loose; d2, b1, c3 are named too.'), [
+    ['rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR', { orig: 'd4', dest: 'e5', brush: 'green' }],
+    ['rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR', { orig: 'd5', dest: 'e4', brush: 'red' }],
+    ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR', { orig: 'a1', brush: 'yellow' }]]);
+  assert.deepEqual(at('Only d4 is named.'), []);
+  const six = [...'abcfgh'].map(f => ({ ...held[0], checks: [{ pos: 'start', op: 'attacks', args: { from: `${f}2`, to: `${f === 'a' ? 'b' : f === 'h' ? 'g' : String.fromCharCode(f.charCodeAt(0) + 1)}3` }, expect: true, value: true, ok: true }] }));
+  assert.equal(explainShapes(facts, six, 'a2 b3 b2 c3 c2 d3 f2 g3 g2 h3 h2')[0][1].length, 4);
+}
 // Find plan's deeper read: best:N / best_leaf name the plan line's positions; an idea keeps only targets its checks name
 const pSheet = {
   fen: start, side_to_move: 'White', plan_kind: 'positional',
@@ -615,11 +634,12 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   // shapes: added to lichess's own on the position they belong to, kept when lichess rebuilds the board, then cleared
   page = fakePage();
   const arrow = { orig: 'e2', dest: 'e4', brush: 'green' };
-  await board.draw(start, [arrow]);
+  const circle = { orig: 'e4', brush: 'yellow' };
+  await board.draw([[start, [arrow]], [other, [circle]]]);
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto', arrow]);
   page.ctrl.userJumpIfCan('zz');
   page.ctrl.setAutoShapes();
-  assert.deepEqual(page.ctrl.chessground.drawn, ['auto']);
+  assert.deepEqual(page.ctrl.chessground.drawn, ['auto', circle]);
   page.ctrl.userJumpIfCan('');
   page.ctrl.setChessground(page.cg());
   page.ctrl.setAutoShapes();
@@ -627,7 +647,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   await board.clear();
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto']);
   // the background clears them when the panel closes, with its own bundle's text
-  await board.draw(start, [arrow]);
+  await board.draw([[start, [arrow]]]);
   await lichessBoard(shipped('background.js')).clear();
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto']);
   delete (globalThis as { window?: object }).window;
@@ -1368,7 +1388,7 @@ try {
   assert.deepEqual(plan.result, { head: { label: 'Plan for White', pill: 'Positional' },
     rows: [{ kind: 'best', label: 'first move', move: 'f4', eval: plan.facts.best.latest_sf_eval }],
     text: 'Push to **f4** with 1.f4.', lines: [plan.facts.best.line_with_evals], note: null,
-    shapes: [{ orig: 'f2', dest: 'f4', brush: 'green' }, { orig: 'f4', brush: 'green' }] });
+    shapes: [[quiet, [{ orig: 'f2', dest: 'f4', brush: 'green' }, { orig: 'f4', brush: 'green' }]]] });
   assert.match(linkMoves(md(plan.result.text), plan.result.lines), /<strong>f4<\/strong> with <a href="#" data-line="f4">1\.f4<\/a>/);
   assert.deepEqual(plan.ideas.map(i => [i.concept, i.beyond_line, i.targets.map(t => t.square)]), [['kingside space', undefined, ['f4']], ['knight to the hole', true, ['b6']]]);
   assert.deepEqual(plan.ideas[1].checked, ['now, before your move: the piece on b3 can reach b6 in 3 moves, the other pieces standing still',

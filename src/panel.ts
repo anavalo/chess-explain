@@ -4,12 +4,12 @@ import { inTab, lichessBoard } from './lichess.ts';
 import { linkMoves, md } from './md.ts';
 import type { Llm } from './explain.ts';
 import type { Again, ExplainGot, PlanGot, ResultRow, TaskResult } from './request.ts';
-import type { BoardPosition, Shape, TabBoard } from './lichess.ts';
+import type { BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 
 // Each view (Explain, Plan) keeps its own answer; `out` is the one the running request writes to.
 const outs = { explain: document.getElementById('out-explain')!, plan: document.getElementById('out-plan')! };
 let out = outs.explain;
-// the background clears the board's plan shapes when this port closes, i.e. when the panel closes
+// the background clears the board's shapes when this port closes, i.e. when the panel closes
 chrome.runtime.connect({ name: 'panel' });
 
 // Both Stockfish builds run as Web Workers for as long as the panel is open. Their threads need
@@ -178,18 +178,28 @@ const activeBoard = async (): Promise<TabBoard | null> => {
   return tab?.url?.startsWith('https://lichess.org/') ? { ...lichessBoard(inTab(tab.id!)), tab: tab.id! } : null;
 };
 
-// The views: Explain and Plan. The plan's board shapes ([fen, shapes]) are drawn only while the Plan view shows, on
-// the board the plan was asked for (`planBoard`): another tab may be the active one by the time the plan arrives.
-const view = () => document.querySelector<HTMLInputElement>('input[name="view"]:checked')!.value;
-let shapes: [string, Shape[]] | null = null, planBoard: TabBoard | null = null;
+// The views: Explain and Plan. A view's board shapes are drawn only while it shows, on the board its answer was asked
+// for: another tab may be the active one by the time the answer arrives. `lit` is the board drawn on last.
+type View = 'explain' | 'plan';
+const view = () => document.querySelector<HTMLInputElement>('input[name="view"]:checked')!.value as View;
+const shapes: Record<View, { on: TabBoard; shapes: BoardShapes } | null> = { explain: null, plan: null };
+let lit: TabBoard | null = null;
 async function syncShapes() {
-  const board = planBoard ?? await activeBoard();
-  if (board) await (view() === 'plan' && shapes ? board.draw(...shapes) : board.clear()).catch(console.error);
+  const now = shapes[view()], old = lit;
+  lit = now && now.on;
+  if (old && old.tab !== lit?.tab) await old.clear().catch(console.error);
+  if (now) await now.on.draw(now.shapes).catch(console.error);
 }
 document.getElementById('view')!.onchange = () => {
   for (const s of document.querySelectorAll<HTMLElement>('[data-view]')) s.hidden = s.dataset.view !== view();
   syncShapes();
 };
+
+/** Draws a result's shapes on the board it was asked for, once its view shows. */
+function show(name: View, on: TabBoard, result: TaskResult) {
+  shapes[name] = result.shapes && { on, shapes: result.shapes };
+  return syncShapes();
+}
 
 /** The engines once they have started; throws when they cannot. */
 async function ready() {
@@ -237,6 +247,7 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
     render(result, b);
   });
   say('Answer ready.');
+  await show('explain', board, result);
   // a typed move is asked about once: left in the box, it would also be the next position's compared move
   if (!again && moveBox.value === typed) moveBox.value = '';
   // a saved answer always has a note, which says so
@@ -264,14 +275,12 @@ async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
   out.replaceChildren();
   render(got.result, got.b);
   say('Plan ready.');
-  shapes = [got.b.fen, got.result.shapes!];
-  planBoard = board;
-  await syncShapes();
+  await show('plan', board, got.result);
 }
 
 /** One request at a time: Explain or Find plan, each in its own view (`name`). With a key and a lichess board in front,
-    it clears that view's last answer first, and for a new plan the board's shapes. */
-async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: 'explain' | 'plan') {
+    it clears that view's last answer first, and its shapes on the board. */
+async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: View) {
   if (busy) return;
   setBusy(true);
   out = outs[name];
@@ -283,7 +292,7 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: 'ex
     if (out.contains(document.activeElement)) document.getElementById(name === 'plan' ? 'plan' : 'go')!.focus(); // Ask again goes
     out.replaceChildren();
     document.querySelector<HTMLElement>(`[data-view="${name}"] .hint`)!.hidden = true; // read once: from here on, results
-    if (name === 'plan') shapes = null;
+    shapes[name] = null;
     await syncShapes();
     await task(llmWith(apiKey), board);
   } catch (e) {

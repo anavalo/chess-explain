@@ -7,11 +7,11 @@
 
 import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
 import { closed } from './closing.ts';
-import { planShapes, withConcepts, withPlan } from './concepts.ts';
+import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, PLAN_SYSTEM, stepModels, systemFor } from './prompt.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine } from './explain.ts';
-import type { AheadSpot, BoardPosition, Shape, TabBoard } from './lichess.ts';
-import type { DeepSheet, PlanIdea, PlanSheet, VerifiedConcept } from './concepts.ts';
+import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
+import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
 // ---- types ----
 
@@ -32,6 +32,7 @@ export interface Answer {
   facts: AboutEqualSheet | ExplainerSheet;
   concepts: VerifiedConcept[] | null;
   read?: boolean;
+  shapes?: BoardShapes;
 }
 /** planAnswer()'s options. */
 export interface PlanOptions { model?: string; onStep?: OnStep }
@@ -51,7 +52,7 @@ export interface TaskResult {
   text: string;
   lines: string[];
   note: string | null;
-  shapes: Shape[] | null;
+  shapes: BoardShapes | null;
   equal?: boolean;
 }
 /** The Explain task's request: the position, the move compared and lichess's top move (UCI). */
@@ -184,33 +185,33 @@ export function sheetCache() {
     test stub. `model` is a pick (see stepModels): its ideas model makes the deeper read, its writer the text. `onStep(words)` hears which call comes next; `onText` streams the explainer's text (see ask). `recent`:
     reasons given for earlier moves of the line (see gameReasons); when there are any, the explainer's facts (never the
     proposer's) end with them as "recent_reasons". The text comes with its closing line (closed() in closing.ts): the
-    ideas model picks a rule line beside the writer. Returns {text, facts, concepts, read}: facts as the explainer saw them;
-    concepts, the verified concepts (null when none held); read, whether the proposer's reply held a claim list
-    (undefined when no deeper read ran). */
+    ideas model picks a rule line beside the writer. Returns {text, facts, concepts, read, shapes}: facts as the explainer saw them;
+    concepts, the verified concepts (null when none held); read, whether the proposer's reply held a claim list, and
+    shapes, explainShapes() for the text (both undefined when no deeper read ran). */
 export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, { model = MODEL, depth = false, recent = null, onStep = () => {}, onText }: AnswerOptions = {}): Promise<Answer> {
   if (aboutEqual(facts)) {
     return { facts, concepts: null, text: `**${facts.played.move}** is about as good as **${facts.alternative.move}**: `
       + 'the engine sees no real difference between them. Either move is fine.' };
   }
   const { ideas, writer } = stepModels(model);
-  let concepts: VerifiedConcept[] | null = null, read: boolean | undefined;
+  let concepts: VerifiedConcept[] | null = null, held: Verified[] | undefined, read: boolean | undefined;
   if (depth) {
     onStep('Looking for positional ideas');
-    ({ facts, concepts, read } = await withConcepts(facts, llm, ideas));
+    ({ facts, concepts, held, read } = await withConcepts(facts, llm, ideas));
   }
   const sheet = facts; // the picker's, like the proposer's: no recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
   onStep('Asking Claude');
   const system = systemFor(!!facts.verified_concepts, !!facts.recent_reasons);
   const text = await closed(hear => llm(system, facts, writer, hear), sheet, llm, ideas, onText);
-  return { text, facts, concepts, read };
+  return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
 }
 
 /** A task's result is what the panel shows for it, in the words the user reads: {head, rows, text, lines, note, shapes,
     equal}.
     head: {label, pill} over the rows, or null. rows: [{kind: best|compared, label, move, eval}]. text: the answer or
     the plan (markdown). lines: the sheet lines a move link in the text may play, each from the request's position.
-    note: a sentence under the text, or null. shapes: for the lichess board, or null. equal: true on Explain's
+    note: a sentence under the text, or null. shapes: for the lichess board, by position, or null when there are none. equal: true on Explain's
     about-equal verdict, where the panel offers Find plan for the position. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
 /** The Explain task's rows, for the compared move `move`. Only a compared move that is not the better one is marked worse: about-equal
@@ -228,6 +229,8 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
   .flatMap(l => [l.line_with_evals, l.if_opp_plays_the_threat_at_once])
   .concat(prepares ? [prepares.line_if_played_at_once, prepares.follow_up_fails].filter(Boolean).join('\n') : undefined).filter((l): l is string => !!l);
 
+const SHAPES_KEY = "On the board: green arrows are your attacks, red ones your opponent's. A yellow circle marks a piece with no defender.";
+
 /** The Explain task. {fen, move, best} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
     compare against (SAN or UCI), best: lichess's top move (UCI, optional). The sheet comes from `sheet(engines, fen,
     move, best)`: factSheet(), or a sheetCache's get. `onSheet(rows, lines)` hears the result's rows and lines once the
@@ -241,10 +244,11 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
     rows: explainRows(a.facts, req.move),
     text: a.text,
     lines: explainLines(a.facts),
-    // a deeper read that added nothing says why
-    note: a.read === undefined || a.concepts ? null
+    // what the shapes on the board mean; a deeper read that added nothing says why
+    note: a.shapes?.length ? SHAPES_KEY
+      : a.read === undefined || a.concepts ? null
       : a.read ? 'No positional idea passed the board checks.' : 'Could not read the positional ideas in the reply.',
-    shapes: null,
+    shapes: a.shapes?.length ? a.shapes : null,
     equal: aboutEqual(a.facts),
   } };
 }
@@ -278,7 +282,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { sheet:
     text: a.text,
     lines: [best.line_with_evals, also_good?.line_with_evals].filter((l): l is string => !!l),
     note: null,
-    shapes: planShapes(a.facts, a.ideas, a.text),
+    shapes: [[fen, planShapes(a.facts, a.ideas, a.text)]],
   } };
 }
 
