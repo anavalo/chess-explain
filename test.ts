@@ -163,7 +163,7 @@ assert.deepEqual(labels('6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1', 'g2g4'), ['pawn gain
 assert.deepEqual(labels('6k1/8/8/8/8/5n2/5PPP/6K1 w - - 0 1', 'g2f3'), ['your f-pawns doubled', 'your king shield lost its g-pawn', 'your pawn islands 1 to 2']);
 // a pushed pawn that is taken is lost then; the shield pawn taken in front of a doubled one leaves that one, too far up;
 // a promotion takes no pawn from the shield
-assert.deepEqual(labels('6k1/8/8/7p/6P1/8/5P1P/6K1 b - - 0 1', 'h5g4').filter(l => /shield/.test(l)), ["opp's king shield lost its h-pawn", 'your king shield lost its g-pawn']);
+assert.deepEqual(labels('6k1/8/8/7p/6P1/8/5P1P/6K1 b - - 0 1', 'h5g4').filter(l => /shield|shelter/.test(l)), ["opp's king shield lost its h-pawn", 'your king shield lost its g-pawn']);
 assert.deepEqual(labels('6k1/5pp1/8/6p1/8/8/1B3PPP/6K1 w - - 0 1', 'b2g7').filter(l => /shield|shelter/.test(l)), ["opp's g-pawn too far up to shelter the king"]);
 assert.deepEqual(labels('8/5kP1/8/8/8/8/5P1P/6K1 w - - 0 1', 'g7g8q').filter(l => /shield|shelter/.test(l)), []);
 // one side's g-pawn pushed and the other's gone: two facts, not one both sides share
@@ -1470,6 +1470,10 @@ try {
   r = await ask('5rk1/5pp1/7p/8/Q4nP1/3b1P1P/P2q1B1K/4R3 w - - 11 37', 'Kh1', 'h2g3',
     { history: { fen: '5rk1/4Rpp1/5n1p/8/Q5P1/3b1P1P/P2q1BK1/8 b - - 0 31', sans: 'Nd5 Re1 Nf4+ Kg3 Ne2+ Kg2 Nf4+ Kg3 Ne2+ Kh2 Nf4'.split(' ') } });
   assert.deepEqual([facts.alternative.latest_sf_eval, /draw by repetition/.test(facts.alternative.line_with_evals), facts.prepares], ['+0.00', true, null]);
+  // Rh7+ is only bad at once because it repeats, not because it fails: the better move does not prepare it
+  r = await ask('4r2k/2R3R1/p4p2/1p6/4P3/rP2K2P/6P1/8 w - - 7 36', 'g3', null,
+    { history: { fen: '4r2k/2R4R/p4p2/1p6/4P3/rP2K2P/6P1/8 b - - 0 32', sans: 'Kg8 Rhg7+ Kh8 Rh7+ Kg8 Rhg7+ Kh8'.split(' ') } });
+  assert.deepEqual([facts.alternative.move, facts.prepares], ['Kf4', null]);
   // Kramnik-Leko 2001: Qa1 prepares Bxd5, which fails at once to Qb6 hitting the queen on b2.
   // With depth on: the proposer, then the explainer with the concepts entry and the verified concepts after the pawn plan
   calls = [];

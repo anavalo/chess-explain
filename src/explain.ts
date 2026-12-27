@@ -551,8 +551,9 @@ export function moveLabels(b: Position, next: Position, uci: string, you: Color)
       // STRUCTURE's detectors, weaknesses first: the order the labels have always had on a move
       for (const features of [pawnWeaknesses, passedPawns, shieldHoles, outpostSquares]) {
         const before = new Set(features(b.board, color).map(key));
-        // a pawn that promotes left its king's shield long before
-        for (const f of features(next.board, color)) if (!before.has(key(f)) && !(f.kind === 'shieldHole' && mv.promotion)) labels.push(`${owner(color, you)} ${word(f)}`);
+        // a pawn that promotes left its king's shield long before, and one that lands on a file without a shield pawn opens nothing
+        const old = (f: ReturnType<typeof features>[number]) => before.has(key(f)) || (f.kind === 'shieldHole' && (!!mv.promotion || before.has(key({ kind: f.kind, file: f.file }))));
+        for (const f of features(next.board, color)) if (!old(f)) labels.push(`${owner(color, you)} ${word(f)}`);
       }
       const islands = islandChange(b.board, next.board, color);
       if (islands) labels.push(`${owner(color, you)} ${word(islands)}`);
@@ -865,6 +866,7 @@ async function prepares(sf: UciLink, pos: Position, mv: string, played: string, 
   const b = play(pos, mv);
   const [tactic, facts] = await opponentThreat(sf, b, nodes, { cp: -cp });
   if (!tactic || tactic === played || !forcing(facts.move) || !pos.isLegal(parseUci(tactic)!)) return null;
+  if (thirdTime(play(pos, tactic))) return null; // at once it only repeats: nothing refutes it, so `mv` does not set it up
   const { score, pv } = (await search(sf, pos, nodes, { moves: [tactic] }))[0];
   if (cpOf(score) > cp - 100) return null;
   const out: Prepares = {
