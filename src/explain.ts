@@ -994,25 +994,42 @@ function bySide(diff: [string, number][], a: Sf15Terms['sides'], p: Sf15Terms['s
 
 // ---- the LLM ----
 
-/** One Messages API call: `system`, the fact sheet as the user message. Returns the reply's text. With `onText`, the
-    reply is streamed and `onText(text so far)` hears each piece as it is written. */
+/** Whose key it is, by its prefix: OpenRouter's start with sk-or-, every other key goes to Anthropic. */
+export const isOpenRouter = (apiKey: string) => apiKey.startsWith('sk-or-');
+
+/** OpenRouter's Auto picks the model and the effort of each call (the effort sent is only a hint to it). It weighs cost,
+    so it is asked for its high tier and for two families. In this list a "latest" name stands for every version of its
+    family, so the list needs no care when a new one comes out, but an older one may answer too. Gemini Helium was on the
+    list until 2026-12-27: in the first real plans it picked the rule line, thought for 7,600 tokens or more each time,
+    and once spent all of max_tokens on it, with no reply. How well Auto writes from our fact sheets was not measured. */
+const AUTO = 'openrouter/auto';
+const AUTO_ROUTER = { id: 'auto-router', cost_tier: 'high', allowed_models: ['~anthropic/claude-opus-latest', '~openai/gpt-sol-latest'] };
+
+/** One Messages API call, to Anthropic or, with an OpenRouter key, to OpenRouter's copy of that API: `system`, the fact
+    sheet as the user message. Returns the reply's text, or '' for a reply cut off at max_tokens: half an answer is
+    none (see closed() in closing.ts). With `onText`, the reply is streamed and `onText(text so far)` hears each piece as
+    it is written. */
 export async function ask(system: string, facts: object, apiKey: string, model: string, onText?: OnText): Promise<string> {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
+  const router = isOpenRouter(apiKey), api = router ? 'OpenRouter' : 'Anthropic';
+  const r = await fetch(router ? 'https://openrouter.ai/api/v1/messages' : 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      // the key is the user's own, stored in their browser profile
-      'anthropic-dangerous-direct-browser-access': 'true',
-      // a safety decline is retried on a fallback model
-      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      // OpenRouter does not let a browser send the anthropic-* headers
+      ...router ? { authorization: `Bearer ${apiKey}` } : {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        // the key is the user's own, stored in their browser profile
+        'anthropic-dangerous-direct-browser-access': 'true',
+        // a safety decline is retried on a fallback model
+        'anthropic-beta': 'server-side-fallback-2026-07-01',
+      },
     },
     body: JSON.stringify({
       model,
       max_tokens: 16000,
       output_config: { effort: 'high' },
-      fallbacks: 'default',
+      ...router ? model === AUTO && { plugins: [AUTO_ROUTER] } : { fallbacks: 'default' },
       ...onText && { stream: true },
       // cached for 5 minutes: a write costs 1.25x input, a read 0.20 $/MTok (Opus 5.6, Fable 5.2), so one call in 5
       // minutes pays the write premium and two or more save. A prompt under 512 tokens is simply not cached.
@@ -1020,13 +1037,15 @@ export async function ask(system: string, facts: object, apiKey: string, model: 
       messages: [{ role: 'user', content: JSON.stringify(facts, null, 1) }],
     }),
     signal: AbortSignal.timeout(120_000),
-  }).catch(e => { throw new Error(`Could not reach the Anthropic API (${e.message}).`); });
+  }).catch(e => { throw new Error(`Could not reach the ${api} API (${e.message}).`); });
   // an error status is a plain JSON body, streamed or not
-  const body: ApiReply = onText && r.ok ? await streamed(r.body!, onText) : await r.json().catch(() => ({}));
-  if (r.status === 401) throw new Error('Anthropic rejected the API key. Check it in the panel settings.');
-  if (!r.ok) throw new Error(`Anthropic API error ${r.status}: ${body.error?.message ?? r.statusText}`);
+  const body: ApiReply = onText && r.ok ? await streamed(r.body!, onText, api) : await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error(`${api} rejected the API key. Check it in the panel settings.`);
+  // OpenRouter also reports a model that failed on the way as an error body with status 200
+  if (!r.ok || body.error) throw new Error(`${api} API error ${r.status}: ${body.error?.message ?? r.statusText}`);
   if (body.stop_reason === 'refusal') return DECLINED;
-  if (!body.content) throw new Error('Could not read the reply from the Anthropic API. Try again.');
+  if (body.stop_reason === 'max_tokens') return '';
+  if (!body.content) throw new Error(`Could not read the reply from the ${api} API. Try again.`);
   return body.content.filter(b => b.type === 'text').map(b => b.text).join('');
 }
 
@@ -1037,7 +1056,7 @@ interface ApiReply { stop_reason?: string; content?: { type: string; text?: stri
     is every text delta in order, across text blocks: a decline mid-stream adds a fallback block and the fallback model
     goes on, so the text before it stands. An error event, a stream that stops arriving (the timeout) or one cut off
     before its stop reason throws, and the connection is closed. */
-async function streamed(stream: ReadableStream<Uint8Array>, onText: OnText): Promise<{ stop_reason: string; content: { type: 'text'; text: string }[] }> {
+async function streamed(stream: ReadableStream<Uint8Array>, onText: OnText, api: string): Promise<{ stop_reason: string; content: { type: 'text'; text: string }[] }> {
   const reader = stream.getReader(), utf8 = new TextDecoder();
   let buf = '', text = '', stop_reason: string | null = null;
   try {
@@ -1050,7 +1069,7 @@ async function streamed(stream: ReadableStream<Uint8Array>, onText: OnText): Pro
         const data = buf.slice(0, end).match(/^data: (.*)$/m)?.[1];
         buf = buf.slice(end + 2);
         const e = data ? JSON.parse(data) : {};
-        if (e.type === 'error') throw new Error(`Anthropic API error: ${e.error?.message ?? e.error?.type}`);
+        if (e.type === 'error' || e.error) throw new Error(`${api} API error: ${e.error?.message ?? e.error?.type}`);
         if (e.delta?.type === 'text_delta') onText(text += e.delta.text);
         stop_reason = e.delta?.stop_reason ?? stop_reason;
       }

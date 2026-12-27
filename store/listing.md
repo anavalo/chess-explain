@@ -8,7 +8,7 @@ The icon source is `icon.svg`; the PNGs in `extension/icons/` are rendered from 
 **Name** (from the manifest, max 75 characters): chess-explain: AI coach that explains lichess moves
 
 **Summary** (from the manifest, max 132 characters):
-Explains in plain words why your lichess move was a blunder. Stockfish runs in your browser. Needs a Claude API key.
+Explains in plain words why your lichess move was a blunder. Stockfish runs in your browser. Needs a Claude or OpenRouter API key.
 
 **Category:** Education
 
@@ -43,19 +43,23 @@ How it works:
   line, captures, checks, attacks, trapped pieces and the opponent's threats.
 - An older version, Stockfish 15, scores things a player can name, such as king safety, mobility and pawn
   structure. That helps to explain the positional part.
-- Claude, Anthropic's AI, puts those facts into words. For a plan, and for an explanation with Positional
+- Claude, Anthropic's AI, puts those facts into words (or, with an OpenRouter key, a model OpenRouter picks,
+  if you choose Auto). For a plan, and for an explanation with Positional
   depth on (it is on by default; off is faster and cheaper), it first suggests positional ideas. The
   extension checks each idea on the board and drops those that do not hold.
 
 What you need:
 - A lichess account, logged in.
-- Your own Anthropic API key. This is a paid access code, billed separately from a Claude subscription.
-  Anthropic charges you for each answer: by our estimate often 10 cents or more with the default model
-  setting, and less with the lowest-cost one. The key is saved only in this browser and sent only to
-  Anthropic.
+- Your own API key, from Anthropic or OpenRouter. This is a paid access code, billed separately from a
+  Claude subscription. The company it is from charges you for each answer: by our estimate often 10 cents
+  or more with the default model setting. The key is saved only in this browser and sent only to that
+  company.
+- With an OpenRouter key you can also choose Auto: OpenRouter then picks the model each time. The cost varies.
 
 Good to know:
-- The position, the moves and the engine's analysis are sent to Anthropic to write the answer.
+- The position, the moves, the engine's analysis and short reasons from earlier answers about the same game
+  are sent to Anthropic to write the answer. With an OpenRouter key they are sent to OpenRouter, which passes
+  them on to the company that runs the model and, with Auto, to a second model that chooses it.
 - The answers are written by AI from the engine's facts. They can still be wrong, or miss the deeper reason.
 - Standard chess only, no variants. Answers are in English.
 
@@ -68,7 +72,7 @@ Free and open source (GPL-3.0): https://github.com/anavalo/chess-explain
 
 If it helps you, you can support it on Ko-fi: https://ko-fi.com/anavalo
 
-chess-explain is not affiliated with lichess, Stockfish or Anthropic.
+chess-explain is not affiliated with lichess, Stockfish, Anthropic or OpenRouter.
 
 **Screenshots:** both 1280×800, in this order: an explanation (`screenshot.png`) and a plan
 (`screenshot-plan.png`).
@@ -89,7 +93,7 @@ prefers one move over another, and what plan its best line follows.
   line the user clicks, draws the answer's and the plan's arrows and circles on that board, and clears them.
   When the user clicks Punish, plays the losing move there, starts lichess's own practice mode and hides
   lichess's move list meanwhile.
-- `storage`: stores, on this computer only (`chrome.storage.local`, not synced), the user's Anthropic API
+- `storage`: stores, on this computer only (`chrome.storage.local`, not synced), the user's API
   key, their settings, their recent answers, and short notes on the reasons already given in recent games.
 - Host permission `https://lichess.org/*`: needed to read the board from lichess tabs and to call
   lichess's public API for the fair-play check (is the user playing a game right now).
@@ -97,11 +101,12 @@ prefers one move over another, and what plan its best line follows.
 **Remote code:** No. All code, including the Stockfish WebAssembly builds, is in the package.
 
 **Data usage:**
-- Authentication information: the user's Anthropic API key, stored locally and sent only to
-  api.anthropic.com.
+- Authentication information: the user's API key, stored locally. An Anthropic key is sent only to
+  api.anthropic.com, an OpenRouter key only to openrouter.ai.
 - Website content: the chess position and moves on the lichess page, with the Stockfish analysis of them
-  and short reasons from earlier answers in the same game, sent to Anthropic to write the explanation or
-  the plan; the lichess username, sent only to lichess for the fair-play check.
+  and short reasons from earlier answers in the same game, sent to write the explanation or the plan
+  to Anthropic, or with an OpenRouter key to OpenRouter, which passes them on to the company that
+  runs the model and, with its Auto setting, to a second model that chooses it; the lichess username, sent only to lichess for the fair-play check.
 
 Certify all three: data is not sold to third parties, not used or transferred for purposes unrelated to
 the single purpose, and not used to determine creditworthiness or for lending.

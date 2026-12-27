@@ -17,6 +17,7 @@ export interface Closing { read: string; found: RuleProblem[] }
 
 const RULES = new Map(RULE_POOL.map(r => [r.id, r.rule]));
 const TIE = 12, ADVICE = 18; // the most words a "Here:" tie and an advice line may run to
+const LATE = 30_000; // how long a written text waits for its rule line, in ms: one pick once held a finished plan for 80 seconds
 const count = (s?: string) => String(s ?? '').trim().split(/\s+/).filter(Boolean).length;
 
 /** The advice line's start, "Next time:" (bold or not), at a line start; and what a streamed line may yet grow into. */
@@ -31,14 +32,19 @@ const ALSO = /^\**Also good:/;
     tactical plan (stage 0: no rule on 16 of 16) or a sheet settled within two moves (a rule on 5 of 112, no
     better than the writer's own advice line). In an answer the rule line takes the place of the advice line and its tie, or goes after
     the last line when there is none. In a plan it is a block of its own, before the "Also good:"
-    line when the plan has one, else last. No rule line, a decline or no text: the text as written. `onText` hears the stream only up
+    line when the plan has one, else last. No rule line, none within LATE of the text, or a decline: the text as written. No text throws. `onText` hears the stream only up
     to the advice line (a last line that may yet become one is held back too), then the closed text, so the closing
     line shows once, never swapped. */
 export async function closed(write: (onText: OnText | undefined) => Promise<string>, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
   const plan = 'best' in sheet && !!sheet.best, tactical = 'best' in sheet ? sheet.plan_kind === 'tactical' : !!sheet.settled_within_two_moves;
-  const [text, rule] = await Promise.all([write(onText && (t => onText(beforeAdvice(t)))),
-    tactical ? null : ruleLine(sheet, llm, model, plan ? PLAN_PICKER : PICKER)]);
-  const out = placed(text, rule, plan);
+  const writing = write(onText && (t => onText(beforeAdvice(t))));
+  const rule = tactical ? null : ruleLine(sheet, llm, model, plan ? PLAN_PICKER : PICKER);
+  const text = await writing;
+  if (!text) throw new Error('The answer was cut off. Try again.'); // see ask()
+  let timer;
+  const late = new Promise<null>(done => { timer = setTimeout(done, LATE, null); });
+  const out = placed(text, await Promise.race([rule, late]), plan);
+  clearTimeout(timer);
   onText?.(out);
   return out;
 }
@@ -72,7 +78,7 @@ function beforeAdvice(text: string) {
 
 /** `text` with the `rule` line in its place (see closed); `plan`: the text is a plan. */
 function placed(text: string, rule: string | null, plan: boolean) {
-  if (!rule || !text || text === DECLINED) return text;
+  if (!rule || text === DECLINED) return text;
   const lines = text.trimEnd().split('\n');
   if (plan) {
     const also = lines.findIndex(l => ALSO.test(l)), at = also < 0 ? lines.length : also;

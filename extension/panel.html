@@ -62,6 +62,7 @@
   .pick { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; font-size: 14px; cursor: pointer; }
   .pick input { margin: 0; accent-color: var(--accent); translate: 0 1px; }
   .pick small { grid-column: 2; }
+  .no-key #key-remove, .openrouter .pick:not(.router), body:not(.openrouter) .pick.router { display: none; }
 
   .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; cursor: pointer; }
   .toggle input { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--edge); position: relative; cursor: pointer; transition: background .2s; }
@@ -114,18 +115,20 @@
 </header>
 <section id="settings" class="card settings" hidden>
   <div class="field">
-    <div class="field-head"><label for="key">Anthropic API key</label><span id="key-status">not set</span></div>
+    <div class="field-head"><label for="key">API key</label><span id="key-status">not set</span></div>
     <form id="key-form">
       <input id="key" type="password" autocomplete="off" spellcheck="false">
       <button>Save</button>
     </form>
-    <p class="note">Stays in this browser and goes only to Anthropic. Save it empty to remove it. <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Get a key</a></p>
+    <p class="note">Get a key from <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Anthropic</a> or <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">OpenRouter</a>. It stays in this browser and goes only to OpenRouter if it starts with sk-or-, else only to Anthropic. The position, the moves, the engine's analysis and short reasons from earlier answers go with it. OpenRouter passes these on to the company that runs the model and, with Auto, to a second model that chooses it. <button type="button" id="key-remove" class="link">Remove key</button></p>
   </div>
   <div class="field" role="radiogroup" aria-labelledby="model-label">
     <div class="field-head" id="model-label">Model</div>
     <label class="pick"><input type="radio" name="model" value="claude-fable-5-2+claude-opus-5-6" autocomplete="off" checked>Fable 5.2 for the ideas, Opus 5.6 writes<small>Default</small></label>
     <label class="pick"><input type="radio" name="model" value="claude-opus-5-6" autocomplete="off">Opus 5.6<small>Lowest cost</small></label>
     <label class="pick"><input type="radio" name="model" value="claude-fable-5-2" autocomplete="off">Fable 5.2<small>Highest cost, slowest</small></label>
+    <label class="pick router"><input type="radio" name="model" value="~anthropic/claude-fable-latest+~anthropic/claude-opus-latest" autocomplete="off">Claude Fable for the ideas, Claude Opus writes<small>Default, the newest versions your OpenRouter settings allow</small></label>
+    <label class="pick router"><input type="radio" name="model" value="openrouter/auto" autocomplete="off">Auto<small>OpenRouter picks the model each time. Cost varies</small></label>
   </div>
 </section>
 <section data-view="explain">

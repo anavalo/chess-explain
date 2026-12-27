@@ -208,7 +208,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
   <div class="mast">
     <p class="ear"><b>Free</b>Open source, GPL-3.0. For Chrome on desktop.</p>
     <p class="name">chess-explain</p>
-    <p class="ear"><b>Bring your own key</b>It needs your own Anthropic API key, and lichess.</p>
+    <p class="ear"><b>Bring your own key</b>It needs your own API key, from Anthropic or OpenRouter, and lichess.</p>
   </div>
   <div class="folio">
     <nav aria-label="Main"><ul>
@@ -236,8 +236,8 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
       <dl>
         <div><dt>The panel</dt><dd>free, for Chrome on desktop</dd></div>
         <div><dt>You need</dt><dd>a lichess account, logged in</dd></div>
-        <div><dt>You also need</dt><dd>your own Anthropic API key</dd></div>
-        <div><dt>Anthropic, per answer</dt><dd><a href="#cost">often 10 cents or more</a></dd></div>
+        <div><dt>You also need</dt><dd>your own API key, from Anthropic or OpenRouter</dd></div>
+        <div><dt>The AI, per answer</dt><dd><a href="#cost">often 10 cents or more</a></dd></div>
       </dl>
       <a class="add" href="https://chromewebstore.google.com/detail/chess-explain/bjdphipaglklkipdgnafphplndgplipc">Add to Chrome</a>
     </div>
@@ -313,8 +313,8 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
     <h2 class="big">How it works</h2>
     <ol class="process">
       <li><div>Stockfish runs in your browser and collects the facts: what each move threatens, what it leaves hanging, and the evaluation after every move of each line.</div></li>
-      <li><div>Claude, Anthropic’s AI, suggests positional ideas. Each one is checked on the board, and an idea that fails is thrown away.</div></li>
-      <li><div>Claude then turns the facts into a few sentences. It is told not to use a move or a square that is not in them.</div></li>
+      <li><div>An AI, Claude unless you choose otherwise, suggests positional ideas. Each one is checked on the board, and an idea that fails is thrown away.</div></li>
+      <li><div>It then turns the facts into a few sentences. It is told not to use a move or a square that is not in them.</div></li>
     </ol>
     <p style="margin-top:12px">It takes a little while. Make a cup of tea, or use the time to guess the answer yourself.</p>
   </section>
@@ -322,10 +322,10 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 
 <div class="row">
   <section class="w2" id="cost"><h2>What it costs</h2>
-    <p>The panel is free. The answers are not: Claude writes them on your own Anthropic API key, a paid access code you create <a href="https://platform.claude.com/settings/keys">on Anthropic’s site</a>. It is billed separately from a Claude subscription.</p>
-    <p>By our estimate an answer often costs 10 cents or more with the default setting, and less with the lowest-cost one. Ask about the same move again with the same settings and the saved answer is free, until the extension updates. Plans are not saved, so each one is paid for.</p></section>
+    <p>The panel is free. The answers are not: an AI, Claude by default, writes them on your own API key, a paid access code you create <a href="https://platform.claude.com/settings/keys">on Anthropic’s site</a> or <a href="https://openrouter.ai/settings/keys">on OpenRouter’s</a>. It is billed separately from a Claude subscription. With an OpenRouter key you can also let OpenRouter pick the model. The cost then varies.</p>
+    <p>By our estimate an answer often costs 10 cents or more with the default setting. With an Anthropic key there is also a lower-cost one. Ask about the same move again with the same settings and the saved answer is free, until the extension updates. Plans are not saved, so each one is paid for.</p></section>
   <section class="w2" id="privacy"><h2>What leaves your browser</h2>
-    <p>There is no server of ours, and nothing is sent to us. The position, the moves, the engine’s analysis and short reasons from earlier answers about the same game go to Anthropic, to write the answer. Your lichess username goes to lichess, to check that you are not playing. Your key stays in your browser and goes only to Anthropic. <a href="https://github.com/anavalo/chess-explain/blob/main/PRIVACY.md">Privacy policy</a></p></section>
+    <p>There is no server of ours, and nothing is sent to us. The position, the moves, the engine’s analysis and short reasons from earlier answers about the same game go to Anthropic, to write the answer, or with an OpenRouter key to OpenRouter, which passes them on to the company that runs the model and, if you let it pick, to a second model that chooses it. Your lichess username goes to lichess, to check that you are not playing. Your key stays in your browser and goes only to the company it is from. <a href="https://github.com/anavalo/chess-explain/blob/main/PRIVACY.md">Privacy policy</a></p></section>
   <section><h2>Not during the game</h2>
     <p>It refuses to work while you have a game in progress on lichess, and a correspondence game counts. Log in, or it cannot check and refuses too. It will still be a blunder afterwards, and we can talk about it then.</p></section>
   <section><h2>Corrections</h2>
@@ -337,7 +337,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
   <ol>
     <li>Add chess-explain to Chrome.</li>
     <li>Log in to lichess, open a finished game on the analysis board and click the chess-explain icon in Chrome’s toolbar. It opens on lichess only.</li>
-    <li>Put your Anthropic API key in its settings. There is a link there to get one.</li>
+    <li>Put your API key in its settings. There are links there to get one.</li>
     <li>Go to the position before the blunder and click Explain.</li>
   </ol>
   <a class="add" href="https://chromewebstore.google.com/detail/chess-explain/bjdphipaglklkipdgnafphplndgplipc">Add to Chrome</a>
@@ -345,7 +345,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 </main>
 
 <footer class="imprint">
-  <p>chess-explain is not affiliated with lichess, Stockfish or Anthropic.</p>
+  <p>chess-explain is not affiliated with lichess, Stockfish, Anthropic or OpenRouter.</p>
   <p><a href="https://github.com/anavalo/chess-explain">Source code</a>, GPL-3.0. Pieces by Colin M.L. Burnett, GPLv2+.</p>
   <p><a href="https://ko-fi.com/anavalo">Support it on Ko-fi</a></p>
 </footer>

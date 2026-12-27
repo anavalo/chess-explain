@@ -1,4 +1,4 @@
-import { llmWith, sanToUci, startEngines, uciEngine } from './explain.ts';
+import { isOpenRouter, llmWith, sanToUci, startEngines, uciEngine } from './explain.ts';
 import { panelRequests } from './request.ts';
 import { inTab, lichessBoard } from './lichess.ts';
 import { linkMoves, md } from './md.ts';
@@ -30,14 +30,26 @@ const showSettings = (open: HTMLElement['hidden']) => {
 };
 gear.onclick = () => showSettings(settings.hidden);
 
-// The key lives in chrome.storage.local (this profile only, never synced) and goes only to api.anthropic.com.
+// the model is a setting too: a pick is one model for every call of a request, or one for the ideas call and one for
+// the writer (see stepModels). Each company has its own picks, the first of them its default, and its own saved one.
+const picks = [...document.querySelectorAll<HTMLInputElement>('input[name="model"]')];
+const model = () => picks.find(p => p.checked)!.value;
+const offered = () => picks.filter(p => !!p.closest('.router') === document.body.classList.contains('openrouter'));
+
+// The key lives in chrome.storage.local (this profile only, never synced) and goes only to openrouter.ai or
+// api.anthropic.com (see isOpenRouter). The picker shows that company's picks, on the one saved for it. A pick saved
+// with Opus 5.5 moves to Opus 5.6, which took its place at the same price; one no longer offered becomes the default.
 async function showKeyStatus() {
-  const { apiKey } = await chrome.storage.local.get<{ apiKey?: string }>('apiKey');
+  const { apiKey, model: saved, routerModel } = await chrome.storage.local.get<{ apiKey?: string; model?: string; routerModel?: string }>(['apiKey', 'model', 'routerModel']);
   const status = document.getElementById('key-status')!;
-  status.textContent = apiKey ? `saved …${apiKey.slice(-4)}` : 'not set';
+  const router = isOpenRouter(apiKey ?? '');
+  status.textContent = apiKey ? `${router ? 'OpenRouter' : 'saved'} …${apiKey.slice(-4)}` : 'not set';
   status.classList.toggle('ok', !!apiKey);
-  keyInput.placeholder = apiKey ? 'New key' : 'sk-ant-...';
+  keyInput.placeholder = apiKey ? 'New key' : 'sk-ant-... or sk-or-...';
   document.body.classList.toggle('no-key', !apiKey);
+  document.body.classList.toggle('openrouter', router);
+  const pick = router ? routerModel : saved?.replace('claude-opus-5-5', 'claude-opus-5-6');
+  (offered().find(p => p.value === pick) ?? offered()[0]).checked = true;
   showSettings(!apiKey);
   return apiKey;
 }
@@ -45,23 +57,19 @@ async function showKeyStatus() {
 document.getElementById('key-form')!.onsubmit = async e => {
   e.preventDefault();
   const apiKey = keyInput.value.trim();
-  await (apiKey ? chrome.storage.local.set({ apiKey }) : chrome.storage.local.remove('apiKey'));
+  if (apiKey) await chrome.storage.local.set({ apiKey }); // the field is blank after a save: Save then only closes the settings
   keyInput.value = '';
-  showKeyStatus();
+  await showKeyStatus();
+  if (isOpenRouter(apiKey)) showSettings(true); // its picks have only just appeared
+};
+document.getElementById('key-remove')!.onclick = async () => {
+  await chrome.storage.local.remove('apiKey');
+  await showKeyStatus();
+  keyInput.focus(); // the button is gone
 };
 showKeyStatus();
-
-// the model is a setting too: a pick is one model for every call of a request, or one for the ideas call and one for
-// the writer (see stepModels). A pick saved with Opus 5.5 moves to Opus 5.6, which took its place at the same price; any
-// other saved pick the picker does not offer becomes the default.
-const model = () => document.querySelector<HTMLInputElement>('input[name="model"]:checked')!.value;
-chrome.storage.local.get<{ model?: string }>('model').then(({ model: saved }) => {
-  const m = saved?.replace('claude-opus-5-5', 'claude-opus-5-6');
-  const radio = m && document.querySelector<HTMLInputElement>(`input[name="model"][value="${CSS.escape(m)}"]`);
-  if (radio) radio.checked = true;
-  if (saved && saved !== model()) chrome.storage.local.set({ model: model() });
-});
-settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name === 'model' && chrome.storage.local.set({ model: e.target.value });
+settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name === 'model'
+  && chrome.storage.local.set({ [e.target.closest('.router') ? 'routerModel' : 'model']: e.target.value });
 // positional depth: before the answer, the picked model proposes positional ideas, the board checks them, and the
 // answer is written with the ideas that held. One more call; on unless turned off, remembered like the model.
 const deep = document.querySelector<HTMLInputElement>('#deep')!;
@@ -292,7 +300,8 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   const typed = moveBox.value;
   let got: ExplainGot | null;
   try {
-    got = await requests.explain(board, llm, { move: typed.trim(), depth: deep.checked, model: model(), again },
+    // Ask again repeats its request, but a key saved since may be from a company that does not offer its model
+    got = await requests.explain(board, llm, { move: typed.trim(), depth: deep.checked, model: model(), again: again && { ...again, model: offered().some(p => p.value === again.model) ? again.model : model() } },
       { onStep: s.step, onSheet, onText });
   } finally {
     s.done();
@@ -345,7 +354,7 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: Vie
   out = outs[name];
   try {
     const apiKey = await showKeyStatus();
-    if (!apiKey) return error('Set your Anthropic API key first (above).');
+    if (!apiKey) return error('Set your API key first (above).');
     const board = await activeBoard();
     if (!board) return error('Open a lichess analysis board.');
     if (out.contains(document.activeElement)) document.getElementById(name === 'plan' ? 'plan' : 'go')!.focus(); // Ask again goes

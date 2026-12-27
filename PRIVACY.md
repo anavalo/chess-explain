@@ -18,28 +18,36 @@ When you click **Explain** or **Find plan**, the extension reads from the liches
 It reads nothing from other sites, and nothing from the board until you click one of these buttons. After
 an explanation it reads the board again and repeats the fair-play check, to prepare the next moves. The
 **Punish** button under an explained move also reads the board and repeats that check; nothing from that
-click goes to Anthropic.
+click goes to Anthropic or OpenRouter.
 
 ## Where data goes
 
 - **lichess.org:** your username is sent to lichess's public API to check that you are not playing a
   game (the fair-play check).
-- **Anthropic (api.anthropic.com):** the position, the moves, the Stockfish analysis of them, and short
-  reasons from earlier explanations of the same game are sent to Anthropic's API, using your own API
-  key, to write the explanation or the plan. Anthropic's
+- **Anthropic (api.anthropic.com), if your key is from Anthropic:** the position, the moves, the Stockfish
+  analysis of them, and short reasons from earlier explanations of the same game are sent to Anthropic's
+  API, using your own API key, to write the explanation or the plan. Anthropic's
   [privacy policy](https://www.anthropic.com/legal/privacy) applies to that request.
+- **OpenRouter (openrouter.ai), if your key is from OpenRouter:** the same data goes to OpenRouter's API
+  instead, using your own API key. OpenRouter passes it on, without the key, to the company that runs the
+  model. With the Claude setting the model is made by Anthropic, but OpenRouter chooses who runs it, for
+  example Anthropic, Google, Microsoft or Amazon. With the Auto setting OpenRouter picks the model for each
+  request (the extension asks for one made by Anthropic or OpenAI), and the model that makes that
+  choice, which another company may run, reads the request too. OpenRouter's
+  [privacy policy](https://openrouter.ai/privacy) and those of the companies that run these models apply.
 
 Stockfish runs inside the extension; no analysis is sent anywhere else.
 
 ## What it stores
 
-Your Anthropic API key is stored in `chrome.storage.local`: on this computer, in this browser profile
-only, not synced. It is sent only to api.anthropic.com. You can remove it at any time by saving an
-empty key in the panel's settings, or by removing the extension.
+Your API key is stored in `chrome.storage.local`: on this computer, in this browser profile
+only, not synced. A key that starts with sk-or- is sent only to openrouter.ai, and any other key only to
+api.anthropic.com. You can remove it at any time with **Remove key** in the panel's settings, or by
+removing the extension.
 
 The extension also stores, in the same place, your settings, your last 200 explanations, and short reasons
-from up to 50 games with the id of the game or chapter, so that it does not repeat itself. Saving an empty
-key removes only the key; removing the extension removes everything.
+from up to 50 games with the id of the game or chapter, so that it does not repeat itself. **Remove key**
+removes only the key; removing the extension removes everything.
 
 The extension does not sell or share data, and does not use it for anything other than writing the
 explanation or the plan you asked for.

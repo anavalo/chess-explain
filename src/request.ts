@@ -206,7 +206,7 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
   }
   const sheet = facts; // the picker's, like the proposer's: no recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
-  onStep('Asking Claude');
+  onStep('Asking the model');
   const system = systemFor(!!facts.verified_concepts, !!facts.recent_reasons);
   const text = await closed(hear => llm(system, facts, writer, hear), sheet, llm, ideas, onText);
   return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
@@ -278,7 +278,7 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
   const { facts: planned, ideas, read } = await withPlan(rest, llm, by.ideas);
   if (!ideas) throw new Error(read ? 'No clear plan found here.' : 'Could not read the plan ideas in the reply.');
   const facts = { ...planned, also_good };
-  onStep('Asking Claude');
+  onStep('Asking the model');
   return { text: await closed(() => llm(PLAN_SYSTEM, facts, by.writer), facts, llm, by.ideas), facts, ideas };
 }
 

@@ -810,7 +810,43 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', c
   globalThis.fetch = async () => new Response(new ReadableStream({ pull(c) { c.error(new Error('timed out')); } }));
   await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', () => {}), /stopped arriving \(timed out\)/);
   globalThis.fetch = async () => new Response('<html>');
-  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'), /Could not read the reply/);
+  await assert.rejects(anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'), /Could not read the reply from the Anthropic API/);
+  // a reply that ran out of room is no reply, streamed or not
+  globalThis.fetch = (async (url, { body }: RequestInit) => JSON.parse(body as string).stream ? new Response(sse(transcript('max_tokens')))
+    : Response.json({ stop_reason: 'max_tokens', content: [{ type: 'text', text: parts[0] }] })) as typeof fetch;
+  for (const hear of [undefined, () => {}]) assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6', hear), '');
+  // an OpenRouter key goes to OpenRouter, and only there: its own header, no anthropic-* one (a browser may not send
+  // them there) and no fallbacks. Auto also gets its settings.
+  const AUTO = 'openrouter/auto', claude = '~anthropic/claude-opus-latest', key = 'sk-or-v1-key';
+  let sentTo!: { url: string; headers: Record<string, string>; body: Record<string, unknown> };
+  let reply = () => new Response(sse(transcript('end_turn')));
+  globalThis.fetch = (async (url, { headers, body }: RequestInit) => {
+    sentTo = { url: String(url), headers: headers as Record<string, string>, body: JSON.parse(body as string) };
+    return reply();
+  }) as typeof fetch;
+  for (const model of [claude, AUTO]) {
+    assert.equal(await anthropic(PROPOSER, cSheet, key, model, () => {}), parts.join(''));
+    assert.deepEqual([sentTo.url, sentTo.headers], ['https://openrouter.ai/api/v1/messages', { 'content-type': 'application/json', authorization: `Bearer ${key}` }]);
+    const { plugins, ...body } = sentTo.body;
+    assert.deepEqual(body, { model, max_tokens: 16000, output_config: { effort: 'high' }, stream: true, system: cached(PROPOSER),
+      messages: [{ role: 'user', content: JSON.stringify(cSheet, null, 1) }] });
+    assert.deepEqual(plugins, model === AUTO ? [{ id: 'auto-router', cost_tier: 'high',
+      allowed_models: ['~anthropic/claude-opus-latest', '~openai/gpt-sol-latest'] }] : undefined);
+  }
+  await anthropic(PROPOSER, cSheet, 'sk-ant-key', 'claude-opus-5-6', () => {});
+  assert.deepEqual([sentTo.url, sentTo.headers, sentTo.body.fallbacks, sentTo.body.plugins], ['https://api.anthropic.com/v1/messages', { 'content-type': 'application/json',
+    'x-api-key': 'sk-ant-key', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', 'anthropic-beta': 'server-side-fallback-2026-07-01' }, 'default', undefined]);
+  // its keep-alive comments are no events
+  reply = () => new Response(': OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\nevent: x\ndata: {"delta":{"type":"text_delta","text":"Fine."}}\n\n'
+    + 'data: {"delta":{"stop_reason":"end_turn"}}\n\n');
+  assert.equal(await anthropic(PROPOSER, cSheet, key, AUTO, () => {}), 'Fine.');
+  // its errors name it: a status, an error body with status 200, an error on the way
+  const refused = async (r: () => Response, says: RegExp, hear?: () => void) => { reply = r; await assert.rejects(anthropic(PROPOSER, cSheet, key, AUTO, hear), says); };
+  const no = (message: string, status: number) => () => Response.json({ type: 'error', error: { type: 'x', message } }, { status });
+  await refused(no('User not found.', 401), /^Error: OpenRouter rejected the API key\. Check it in the panel settings\.$/);
+  await refused(no('This request requires more credits.', 402), /^Error: OpenRouter API error 402: This request requires more credits\.$/, () => {});
+  await refused(no('Provider returned error', 200), /^Error: OpenRouter API error 200: Provider returned error$/);
+  await refused(() => new Response('data: {"error":{"code":502,"message":"Provider disconnected"}}\n\n'), /^Error: OpenRouter API error: Provider disconnected$/, () => {});
 }
 // the deeper read's prompt is the plain one plus the "verified_concepts" entry
 assert.ok(systemFor(true).includes('"verified_concepts"') && systemFor(true)
@@ -894,7 +930,7 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     assert.equal(await run(good, `d4 takes the centre.\nNext time: ask.\n${here}`), `d4 takes the centre.\n${rule}`);
   assert.equal(await run(good, 'd4 takes the centre.'), `d4 takes the centre.\n${rule}`);
   assert.equal(await run(good, 'd4.\nNext time: ask.\nThen play on.'), `d4.\n${rule}\nThen play on.`); // only the advice line goes
-  assert.equal(await run(good, ''), ''); // no text, no rule line
+  await assert.rejects(run(good, ''), /cut off/); // no text is no answer, rule line or not
   for (const reply of [JSON.stringify([pick(a.id, 'follows', 'x', [{ ...d4[0], expect: 'empty' }])]), JSON.stringify([pick('Z9-999')]), 'No rule.', new Error('down')])
     assert.equal(await run(reply), text);
   assert.equal(await run(good, DECLINED), DECLINED);
@@ -913,6 +949,18 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
   await answer(cSheet, async (system, f, model, onText) => (system === PICKER ? good
     : (async () => { let t = ''; for (const p of ['d4.\n', '**', 'Next time:** ask.']) onText!(t += p); return t; })()), { onText: t => bold.push(t) });
   assert.deepEqual(bold, ['d4.\n', 'd4.\n', 'd4.\n', `d4.\n${rule}`]);
+  // a picker that never answers holds a text for 30 seconds (here: none) from when it is written, then it goes as written
+  const timeout = globalThis.setTimeout, waits: (number | string | undefined)[] = [];
+  globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => (waits.push(ms), timeout(f, 0, ...args))) as typeof timeout;
+  try {
+    assert.equal((await answer(cSheet, async system => {
+      if (system === PICKER) return new Promise<string>(() => {});
+      await new Promise(setImmediate);
+      waits.push('written');
+      return text;
+    })).text, text);
+  } finally { globalThis.setTimeout = timeout; }
+  assert.deepEqual(waits, ['written', 30_000]);
 }
 // a sheet settled within two moves: the ideas call and the writer, but no picker, so the text keeps its own closing line
 for (const by of ['material', 'mate', null] as const) {
@@ -1155,7 +1203,7 @@ for (const by of ['material', 'mate', null] as const) {
       { model: 'm1', at: { fen: start, path: '' } }, { onStep: s => steps.push(s) }))!;
     assert.deepEqual(log, [['play', start, '', []], 'read']);
     assert.deepEqual([planned.result.head!.label, planned.result.text, planned.b, steps], ['Plan for White', 'The plan.', here,
-      ['Checking you are not in a game', 'Starting Stockfish', "Finding the engine's plan", 'Looking for plan ideas', 'Asking Claude']]);
+      ['Checking you are not in a game', 'Starting Stockfish', "Finding the engine's plan", 'Looking for plan ideas', 'Asking the model']]);
   }
   // every rule of a request, through the one door (panelRequests): fair play, the saved answers and the reasons, on a
   // board stub, a storage, these engines and an LLM stub. No tab is in front, so nothing is built ahead. The engines
@@ -1201,7 +1249,7 @@ for (const by of ['material', 'mate', null] as const) {
     const base = at(0, { best: 'd2d4' });
     here = base;
     const first = (await requests.explain(board, llm, m1, { onStep: s => events.push(s) }))!;
-    assert.deepEqual(events, ['Checking you are not in a game', 'lichess', 'get', 'get', 'Starting Stockfish', 'engines', 'Analysing e4', 'Asking Claude',
+    assert.deepEqual(events, ['Checking you are not in a game', 'lichess', 'get', 'get', 'Starting Stockfish', 'engines', 'Analysing e4', 'Asking the model',
       'llm', 'get', 'set', 'get', 'set']);
     assert.deepEqual([first.result.text, first.result.rows.map(r => r.move), first.saved], ['Reason 1.', ['d4', 'e4'], false]);
     assert.deepEqual(first.result.rows.map(r => [r.kind, r.punish]), [['best', undefined], ['compared', false]]); // worse, but no losing move
@@ -1487,7 +1535,7 @@ try {
   // lines before any LLM call
   assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(true), 'claude-fable-5-2', 'streams'], [PICKER, 'claude-fable-5-2']]);
   assert.deepEqual(sheetSeen, [[0, r.result.rows, r.result.lines]]);
-  assert.deepEqual(steps, ['Looking for positional ideas', 'Asking Claude']);
+  assert.deepEqual(steps, ['Looking for positional ideas', 'Asking the model']);
   // a pick of two models: the first proposes and picks the rule line, the second writes; with depth off the proposer is not called
   const split: string[][] = [], by = async (system: string, f: object, model: string) => (split.push([system, model]), system === PROPOSER ? proposer! : '(stub)');
   await answer(r.facts, by, { model: 'm1+m2', depth: true });
@@ -1537,7 +1585,7 @@ try {
   const planStub = async (system: string, f: object, model: string) => (planCalls.push([system, model]), system === PLANNER ? kingside : (sheets.push(f), 'Push to **f4** with 1.f4.'));
   const plan = await findPlan(engines, quiet, planStub, { onStep: t => planSteps.push(t) });
   assert.deepEqual(planCalls, [[PLANNER, 'claude-fable-5-2'], [PLAN_SYSTEM, 'claude-opus-5-6'], [PLAN_PICKER, 'claude-fable-5-2']]); // the default pick
-  assert.deepEqual(planSteps, ['Looking for plan ideas', 'Asking Claude']);
+  assert.deepEqual(planSteps, ['Looking for plan ideas', 'Asking the model']);
   assert.deepEqual([plan.facts.plan_kind, plan.facts.side_to_move], ['positional', 'White']);
   assert.match(plan.facts.best.line_with_evals, /^1\. you f4 \[pawn gains space/);
   // the plan's result: a head over one row, the engine line to link, the shapes for the board

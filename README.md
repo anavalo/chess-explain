@@ -39,7 +39,7 @@ threatens, what it leaves hanging, how the evaluation moves after every reply), 
 them into a few sentences a human can use.
 
 There is no server of ours anywhere: the engines run on your machine, and the only calls leave your
-browser for Anthropic (the explanation) and lichess (the fair-play check).
+browser for Anthropic or OpenRouter (the explanation) and lichess (the fair-play check).
 
 ## How it works
 
@@ -56,7 +56,7 @@ browser for Anthropic (the explanation) and lichess (the fair-play check).
    evaluates with a neural network, which is brilliant and completely unable to explain itself, so the
    old hand-written terms are brought back to do the explaining. They are rescaled to match Stockfish
    15.1's values.
-4. **Claude** (Opus 5.6 by default; the settings offer Fable 5.2 too) turns that fact sheet into a short explanation. The prompt forbids it from
+4. **Claude** (Opus 5.6 by default; the settings offer Fable 5.2 too, and with an OpenRouter key a model that OpenRouter picks) turns that fact sheet into a short explanation. The prompt forbids it from
    inventing moves or squares that are not in the facts. Chess commentary is a field with a long
    tradition of confident nonsense; we try not to add to it.
 
@@ -121,14 +121,14 @@ your game. It will still be a blunder afterwards, and we can talk about it then.
 
 ## Installation
 
-You need Chrome (or another Chromium-based browser) and an
-[Anthropic API key](https://console.anthropic.com/).
+You need Chrome (or another Chromium-based browser) and an API key from
+[Anthropic](https://console.anthropic.com/) or [OpenRouter](https://openrouter.ai/settings/keys).
 
 1. Install chess-explain from the [Chrome Web Store][store-link].
 2. Log in to lichess, open a finished game on the analysis board and click the extension's toolbar
    icon to open the side panel. It opens on lichess only.
 3. Set your API key in the panel's settings. It is stored in `chrome.storage.local` (this browser
-   profile only, not synced) and sent only to the Anthropic API.
+   profile only, not synced) and sent only to the company it is from.
 
 **From source:** clone this repository, run `npm install && npm run build`, open `chrome://extensions`, turn on Developer mode, click
 **Load unpacked** and pick the `extension/` folder.
@@ -147,14 +147,17 @@ For a plan instead, switch to the **Plan** tab and click **Find plan**. It needs
 with and works with lichess's engine off.
 
 Each explanation takes a little while. That is three engines running dozens of searches in a
-browser tab, so make a cup of tea, or use the time to guess the answer yourself.
+browser tab, so make a cup of tea, or use the time to guess the answer yourself. If lichess's own
+engine is set to search without a time limit, stop it first: with both at once, one plan's engine work
+took 61 seconds instead of 14.
 
-The position, the two moves and the engine analysis are sent to Anthropic; your lichess username is
-sent only to lichess, for the fair-play check. See [PRIVACY.md][privacy-link].
+The position, the two moves, the engine analysis and short reasons from earlier answers about the same game
+are sent to Anthropic, or with an OpenRouter key to OpenRouter, which passes them on to the company that runs
+the model and, with Auto, to a second model that chooses it; your lichess username is sent only to lichess, for the fair-play check. See [PRIVACY.md][privacy-link].
 
 ## Cost
 
-You pay Anthropic for what you use. An explanation is written by Claude Opus 5.6, with effort set to high
+You pay the company your key is from for what you use. The figures here are for an Anthropic key; OpenRouter is at the end. An explanation is written by Claude Opus 5.6, with effort set to high
 so it thinks the facts through before it writes. With positional depth on, as it is by default, a
 model is first asked for the positional ideas, so an explanation is two calls. By default that first call
 goes to Claude Fable 5.2 (see below); the figures here are for Opus making both calls, with token counts from Opus 5.5 (Opus 5.6 has the same prices). The engines do the
@@ -183,6 +186,13 @@ depth off an explanation has no ideas call, so the setting then equals Opus 5.6.
 The settings also offer each model alone: Opus 5.6 for every call (the figures above), or Fable 5.2 for
 every call (not measured; expect about twice those figures).
 
+With an OpenRouter key the settings offer two other choices. **Claude** is the default setting above, with the newest
+Fable and Opus that your OpenRouter settings allow; OpenRouter charges Anthropic's prices, plus a fee when you buy
+credit (by card 5.5%, at least $0.80, in December 2026). With **Auto**, OpenRouter picks the model for each call. It is
+asked to pick from the Claude Opus and GPT Sol families, and may pick an older version of one. What an answer then
+costs, and how good it is, was not measured. OpenRouter sets aside the price of the longest possible reply before each
+call, so on a small balance it can refuse one: the answer then comes without its rule of thumb, or not at all.
+
 The system prompt is cached for 5 minutes, so a second explanation within 5 minutes pays about 1.6 cents
 less for its input; the first pays about 0.4 cents more to write the cache. Asking about the same move
 again (the same position, the same two moves compared, the same depth, model and extension version) shows the
@@ -196,7 +206,7 @@ The extension is TypeScript in `src/`, with no framework. `npm run build` bundle
 
 | Path                       | What it is                                                                 |
 | -------------------------- | -------------------------------------------------------------------------- |
-| `src/explain.ts`           | The core: engine I/O, the fact builder and the Claude call. Runs in the side panel and in Node. |
+| `src/explain.ts`           | The core: engine I/O, the fact builder and the model call. Runs in the side panel and in Node. |
 | `src/request.ts`           | From a sheet to the answer or the plan, and the panel's requests: fair play, saved answers, the sheets built ahead. |
 | `src/features.ts`          | The pawn and piece features, the one table that words them as labels, and the imbalances built from them. |
 | `src/prompt.ts`            | The explainer prompt (sheet legend and rules), the concept proposer's prompt and the rule checks the eval runs on each answer. |
@@ -226,7 +236,8 @@ ANTHROPIC_API_KEY=... node src/cli.ts "<FEN>" <move> [--vs <move>] [--nodes <N>]
 
 `--no-llm` prints the fact sheet the model would see, and needs no API key. It is the best way to see
 what an explanation is built from. `--deep` checks positional ideas before the answer, as the **Positional depth**
-switch does, and prints the sheet with them.
+switch does, and prints the sheet with them. An OpenRouter key goes in the same variable, with a `--model` of
+OpenRouter's, such as `openrouter/auto`.
 
 ### Tests
 
@@ -253,7 +264,7 @@ ANTHROPIC_API_KEY=... node eval.ts [out-dir] [--no-llm] [--model ID] [--deep] [-
 This explains the 132 quiet positions in `eval-sets/quiet-132.json`, from lichess games, where the better move
 wins on position rather than with a tactic, and writes one fact sheet and answer per position to `out-dir` (default `eval-out/`). Run
 it before and after a change and diff the two folders. `--no-llm` writes the fact sheets only.
-`--model ID` picks the Claude model, or two as `IDEAS+WRITER` (default: Fable 5.2 for the ideas, Opus 5.6 writes). `--deep` checks positional ideas before each answer, as the
+`--model ID` picks the model, or two as `IDEAS+WRITER` (default: Fable 5.2 for the ideas, Opus 5.6 writes). `--deep` checks positional ideas before each answer, as the
 **Positional depth** switch does, and tells the judge what the checked ideas on a sheet mean; to compare a deep run
 with a plain one, judge both with `--deep`. `--facts DIR` reuses the fact sheets in `DIR`
 instead of running the engines, so a prompt or model change takes a minute or two instead of half an hour.
@@ -262,7 +273,7 @@ number, a check or move that is not in the fact sheet, story words, evals or oth
 "Next time:" line that is not last, runs over 18 words or names a square, and a "Here:" line over 12 words. The
 "Next time:" line and a rule's sentence do not count towards the 120 words.
 `--summary` re-checks
-an existing `out-dir` without a run. `--judge` also has Claude Opus grade each answer against its fact sheet:
+an existing `out-dir` without a run. `--judge` (it needs an Anthropic key, as `--pair` does) also has Claude Opus grade each answer against its fact sheet:
 whether it finds the decisive point, which of its claims the facts do not support, and whether it invents a
 cause for a term difference. The judge gets the sheet legend but not the rules, so a rule change under test does not
 bias it. A verdict costs about 4 cents and is kept in `out-dir/<name>.judge.json`, so a

@@ -39,15 +39,15 @@ good, the product says so instead of manufacturing a reason. There is no server 
   more model call.
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
-- Setup needs an Anthropic API key, entered once in the panel's settings.
+- Setup needs an API key from Anthropic or OpenRouter, entered once in the panel's settings.
 
 ## Capabilities and Constraints
 
 Durable constraints, confirmed by the owner:
 
-- **No server of ours.** Engines run in the browser. Calls leave only for Anthropic (the explanation)
+- **No server of ours.** Engines run in the browser. Calls leave only for Anthropic or OpenRouter (the explanation)
   and lichess (the fair-play check). Free and open source, GPL-3.0.
-- **The user's own API key.** Bring-your-own Anthropic key stays the model. A no-key path is not planned.
+- **The user's own API key**, from Anthropic or OpenRouter (since 2026-12-27). A no-key path is not planned.
 - **Lichess only.** It works where lichess itself allows its engine, switched on or not, and in a study where
   lichess does not (computer analysis turned off, or an interactive lesson). Never with a game in progress or in a
   broadcast. No chess.com or other sites.
@@ -64,6 +64,9 @@ Other product facts:
 - **Two models, named only in the picker.** The settings offer a split (the default): Claude Fable 5.2
   for the ideas call, Claude Opus 5.6 for the writing. They also offer each model alone, which then makes
   every call of a request. Other panel text says "the model".
+- **OpenRouter keys need no version numbers kept up to date.** They get two choices: Claude by OpenRouter's names for
+  the newest Fable and Opus (the default), and Auto, where OpenRouter picks from the two model families named in
+  `src/explain.ts`. Auto's answers were not measured.
 - TypeScript, no framework. `npm run build` bundles `src/` into `extension/background.js` and
   `extension/panel.js`; both are build output, not committed. The Stockfish builds are committed.
 - An explanation takes about half a minute. The wait is a product fact, not a defect to hide.
