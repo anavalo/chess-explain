@@ -37,6 +37,8 @@ You get facts from two engines about one position and two candidate moves:
   "Why 2.gxf3 fails:" plays it out. Explain from its labels what goes wrong (for example the threat it allows) and show its first
   moves. Never call a piece undefended, lost for free or a free shot unless the facts say it is undefended.
   Labels "check", "attacks your|opp's <piece> on <square>" and "threatens <move>" (what that side would play next if allowed) mark threats.
+  "draw by repetition" in place of an eval means that move brings the same position on the board for the third time, counting the
+  game before: either player can then claim a draw.
   "pins your|opp's <piece> on <square> to <piece> on <square>" means the first piece cannot move without exposing the second
   (to the king it cannot legally move at all), so it also cannot defend or recapture.
   "pawn gains space" marks a pawn pushed to its 4th rank or beyond; several on one wing are a pawn storm. The SF 15 "Space" term
@@ -44,8 +46,10 @@ You get facts from two engines about one position and two candidate moves:
   Structure labels: "<knight|bishop> on outpost <square>" (a pawn-protected square on the 4th-6th rank that no enemy pawn can attack),
   "rook on open|semi-open file", "<side> bishop pair gone", "<side> <file>-pawn isolated", "<side> <file>-pawns doubled",
   "<side> pawn on <square> backward" (behind its neighbours, cannot safely advance), "<side> passed <file>-pawn" (no enemy pawn
-  can stop it, SF 15 counts it in Passed), "<side> king shield lost its <file>-pawn" (a pawn in front of the castled king moved
-  away or was taken, SF 15 counts it in King safety), "rook on 7th rank" (attacks pawns there or holds the king on its back rank),
+  can stop it, SF 15 counts it in Passed), "<side> king shield lost its <file>-pawn" (that side has no pawn left on that file in
+  front of the castled king: it was taken, promoted, or took something and now stands on another file) or "<side> <file>-pawn too
+  far up to shelter the king" (that pawn is still on the board: never call it lost), both counted by SF 15 in King safety,
+  "rook on 7th rank" (attacks pawns there or holds the king on its back rank),
   "<side> outpost square <square>" (a pawn move just made that empty square an outpost for that side: no enemy pawn can
   ever attack it again, so a knight or bishop can settle there; the pawn move weakened it for the other side),
   "<side> hole <square>" (a square in the enemy camp that no enemy pawn can ever attack, though no pawn of that side
@@ -129,6 +133,7 @@ const RULES = `
 Rules:
 1. Explain why the alternative is better than the played move (or why the played move is fine, if the gap is small).
 2. If the line wins or loses material or mates, lead with the concrete tactic, using only moves from the given lines.
+   If a move is worse because its line ends in a "draw by repetition", that is the main reason: lead with it, before any "prepares".
 3. Only if the SF 15.1 total gap is at least half the latest Stockfish gap, name the 2-3 biggest term differences as what they mean on the board ("your king is safer", "your pieces have more squares").
 4. Otherwise the main reason is in the line (a tactic, a trap, or a plan the classical rules cannot see): point to the moves in the line that decide it. Never invent a reason.
    You may still name up to two terms that favour the better move by at least 0.25 pawns each and match something in the line

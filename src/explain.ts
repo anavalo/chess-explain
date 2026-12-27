@@ -39,6 +39,9 @@ export type Score = { cp: number } | { mate: number };
 /** One MultiPV line of a search: its score from the side to move, and its moves in UCI. */
 export interface PvLine { score: Score; pv: string[] }
 export interface SearchOptions { moves?: string[]; multipv?: number }
+/** How the game got to a position, for the draws by repetition a FEN cannot show: the FEN after the last capture or pawn
+    move, and the moves since (SAN). Given only when a position has stood on the board twice since then. */
+export interface History { fen: string; sans: string[] }
 
 /** One two-sided SF 15 term split by whose pieces score it (see sf15Terms). */
 export interface SideSplit { yours: number; theirs: number }
@@ -212,17 +215,20 @@ export async function startEngines(start: (path: string) => Engine): Promise<Eng
 }
 
 /** Searches `pos` for `nodes`; returns [{score, pv}] per MultiPV line. `score` is {cp} or {mate}, from the
-    side to move; `pv` is a list of UCI moves. */
+    side to move; `pv` is a list of UCI moves. A position with a trail is sent with its moves: from a FEN alone the
+    engine cannot see that a move repeats the game's positions, and calls a drawn move winning. */
 export async function search(sf: UciLink, pos: Position, nodes: number, { moves, multipv = 1 }: SearchOptions = {}): Promise<PvLine[]> {
+  const t = trails.get(pos);
   const lines = await sf.until([
     `setoption name MultiPV value ${multipv}`,
-    `position fen ${fenOf(pos)}`,
+    `position fen ${t?.moves.length ? `${t.fen} moves ${t.moves.join(' ')}` : fenOf(pos)}`,
     `go nodes ${nodes}${moves ? ' searchmoves ' + moves.join(' ') : ''}`,
   ], l => l.startsWith('bestmove'));
   const infos = pickInfos(lines).map(l => {
     const m = l.match(INFO)!; // pickInfos kept only lines that match
     const score: Score = m[1] === 'cp' ? { cp: Number(m[2]) } : { mate: Number(m[2]) };
-    return { score, pv: m[4].trim().split(' ') };
+    const pv = m[4].trim().split(' ');
+    return { score, pv: t && level(score) ? toRepetition(pos, pv) : pv };
   });
   return infos.length ? infos : [{ score: { cp: 0 }, pv: [] }]; // no legal moves
 }
@@ -263,7 +269,39 @@ export const position = (fen: string): Chess => {
   return pos;
 };
 const fenOf = (pos: Position) => makeFen(pos.toSetup());
-export const play = (pos: Position, uci: string): Position => { const p = pos.clone(); p.play(parseUci(uci)!); return p; };
+/** For a position reached from a History: its FEN, the moves since (UCI, as engines write them) and each position on
+    the way, itself last, as a repetition compares them (no move counters). */
+const trails = new WeakMap<Position, { fen: string; moves: string[]; stood: string[] }>();
+const placement = (pos: Position) => fenOf(pos).split(' ').slice(0, 4).join(' ');
+/** `pos` after `uci`. Its trail goes on with it, up to a capture or a pawn move: nothing before one can come back. */
+export const play = (pos: Position, uci: string): Position => {
+  const p = pos.clone(), t = trails.get(pos);
+  p.play(parseUci(uci)!);
+  if (t && p.halfmoves) trails.set(p, { fen: t.fen, moves: [...t.moves, uci], stood: [...t.stood, placement(p)] });
+  return p;
+};
+/** `pos` stands on the board for the third time or more, in the game and the line together: a draw. */
+const thirdTime = (pos: Position) => { const s = trails.get(pos)?.stood ?? []; return s.filter(x => x === s.at(-1)).length >= 3; };
+/** Stockfish ends a drawn line one move early when the next move can bring a position for the third time: that move,
+    the reason for the draw, is added to `pv`. */
+function toRepetition(pos: Position, pv: string[]): string[] {
+  const end = pv.reduce(play, pos);
+  const last = !thirdTime(end) && [...end.allDests()].flatMap(([from, tos]) => [...tos].map(to => makeUci({ from, to }))).find(m => thirdTime(play(end, m)));
+  return last ? [...pv, last] : pv;
+}
+/** The board for `fen` (see position), with the trail of `history` when that leads there; one that does not is left out. */
+function positionAfter(fen: string, history?: History | null): Position {
+  const pos = position(fen);
+  if (!history) return pos;
+  try {
+    const start = position(history.fen);
+    trails.set(start, { fen: history.fen, moves: [], stood: [placement(start)] });
+    const end = sanToUci(history.fen, history.sans).reduce(play, start as Position);
+    return fenOf(end) === fenOf(pos) ? end : pos;
+  } catch {
+    return pos;
+  }
+}
 export const san = (pos: Position, uci: string) => makeSan(pos, parseUci(uci)!);
 /** A UCI move an engine wrote, or one from its line: standard chess, so always a board move, never a drop. */
 const normalMove = (uci: string) => parseUci(uci) as NormalMove;
@@ -300,12 +338,14 @@ function scoreStr(s: Score): string {
 }
 const flip = (s: Score): Score => ('mate' in s ? { mate: -s.mate } : { cp: -s.cp });
 const pov = (s: Score, pos: Position, color: Color) => (pos.turn === color ? s : flip(s)); // `s` is from pos's side to move
+const level = (s: Score) => 'cp' in s && Math.abs(s.cp) <= 2; // a drawn line: Stockfish scores a draw 0, give or take a point
 const cpOf = (s: Score): number => ('mate' in s ? (s.mate > 0 ? 10000 - s.mate : -10000 - s.mate) : s.cp);
 
 /** Play the first LEAF_PLIES of the engine line and stop at the last quiet position (no check, last move not
     a capture, and no recapture due: neither of the next two moves takes a piece that captured earlier in the line,
     as 17...dxc5 takes back on c5 after 16.Bxc5 Ba6 17.d4), so the static eval is not taken in the middle of an
     exchange. Kept short: the first moves of a line are the most reliable, and they are the ones the answer quotes.
+    A line that draws by repetition within them has no such position: the game ends there, with nothing to compare.
     `settled` false skips the recapture test: the leaf the material-won test reads (see winsMaterial). */
 export function lineToLeaf(pos: Position, pv: string[], settled = true): { leaf: Position | null; leafSans: string[] } {
   let b = pos, quiet: [Position, string[]] | null = null, calm: [Position, string[]] | null = null;
@@ -326,6 +366,7 @@ export function lineToLeaf(pos: Position, pv: string[], settled = true): { leaf:
     took.delete(mv.from);
     if (isCapture(b, mv)) took.add(mv.to);
     b = play(b, uci);
+    if (thirdTime(b)) return { leaf: null, leafSans: [] };
     if (!b.isCheck()) {
       calm = [b, [...sans]]; // fallback when the whole line is noisy
       if (!noisy && !(settled && due(i + 1))) quiet = calm;
@@ -510,7 +551,8 @@ export function moveLabels(b: Position, next: Position, uci: string, you: Color)
       // STRUCTURE's detectors, weaknesses first: the order the labels have always had on a move
       for (const features of [pawnWeaknesses, passedPawns, shieldHoles, outpostSquares]) {
         const before = new Set(features(b.board, color).map(key));
-        for (const f of features(next.board, color)) if (!before.has(key(f))) labels.push(`${owner(color, you)} ${word(f)}`);
+        // a pawn that promotes left its king's shield long before
+        for (const f of features(next.board, color)) if (!before.has(key(f)) && !(f.kind === 'shieldHole' && mv.promotion)) labels.push(`${owner(color, you)} ${word(f)}`);
       }
       const islands = islandChange(b.board, next.board, color);
       if (islands) labels.push(`${owner(color, you)} ${word(islands)}`);
@@ -563,6 +605,7 @@ async function lineWithEvals(sf: UciLink, pos: Position, pv: string[], nodes: nu
     let ev: string;
     if (b.isCheckmate()) ev = 'checkmate';
     else if (b.isEnd()) ev = 'draw';
+    else if (thirdTime(b)) ev = 'draw by repetition';
     else {
       const { score } = (await search(sf, b, nodes))[0];
       ev = scoreStr(pov(score, b, you));
@@ -579,6 +622,7 @@ async function lineWithEvals(sf: UciLink, pos: Position, pv: string[], nodes: nu
     }
     if (labels.length) text += ` [${labels.join(', ')}]`;
     out.push(`${text} (${ev})`);
+    if (thirdTime(b)) break; // the game is over there
   }
   if (out.length && captured) out.push('[line ends mid-exchange: a recapture may follow, so the last material count is not final]');
   return [out.join(' '), ...why].join('\n');
@@ -761,6 +805,12 @@ const winsMaterial = (pos: Position, pv: string[]) => {
 export async function opponentThreat(sf: UciLink, pos: Position, nodes: number, scoreNow: Score, min = 100, best?: string[]): Promise<[string, ThreatFacts, number] | [null, null]> {
   const p = !pos.isCheck() && passed(pos);
   if (!p) return [null, null];
+  // a draw by repetition is lost with any pass, whatever the opponent plays: the gain is measured as if nothing had repeated
+  if (trails.has(pos) && level(scoreNow)) {
+    const bare = (await search(sf, pos.clone(), nodes))[0];
+    scoreNow = bare.score;
+    best &&= bare.pv;
+  }
   // searched even when the answer is known, so the engine's hash history and with it the later lines stay the same
   const { score, pv } = (await search(sf, p, nodes))[0];
   const threatScore = flip(score); // back to your side
@@ -854,13 +904,12 @@ async function otherBest(sf: UciLink, pos: Position, not: string | undefined, no
   return infos.map(i => i.pv[0]).find(m => m !== not);
 }
 
-/** `played` and `vs` are UCI moves; `vs` null means the engine's best other move, and then the higher-scored of the
+/** `pos` is the board for `fen`. `played` and `vs` are UCI moves; `vs` null means the engine's best other move, and then the higher-scored of the
     two is the sheet's alternative (see factSheet): the build never picks a worse better move itself.
     One move's line runs on `sf` and the other's on `sf2` at the same time. Each engine always gets the
     same searches in the same order, so its hash table carries the same history and the lines stay the same every run.
     When the two moves are about equal the sheet stops at their scores, the only facts their answer needs. */
-async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: string | undefined, vs: string | null, nodes = NODES): Promise<FactSheet> {
-  const pos = position(fen);
+async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position, played: string | undefined, vs: string | null, nodes = NODES): Promise<FactSheet> {
   let [[{ score: before, pv: best }], other] = await Promise.all([
     search(sf, pos, nodes),
     vs ?? otherBest(sf2, pos, played, nodes),
@@ -896,11 +945,13 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     return out;
   };
   const lines: { played?: SheetLine; alternative?: SheetLine } = {};
-  let prep!: Prepares | null;
+  // a line that ends in a repetition ends the game: it prepares nothing, and has no later pawn moves to compare
+  const drawn = ({ pv }: PvLine) => thirdTime(pv.reduce(play, pos));
+  let prep: Prepares | null = null;
   await Promise.all([
     line(ep, played, rp).then(l => (lines.played = l)),
     line(ea, other, ra).then(async l => {
-      prep = await prepares(ea, pos, other, played, l.cp, lineNodes);
+      if (!drawn(ra)) prep = await prepares(ea, pos, other, played, l.cp, lineNodes);
       lines.alternative = l;
     }),
   ]);
@@ -923,7 +974,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, played: strin
     alternative: lines.alternative!,
     latest_sf_gap: gap,
     prepares: prep,
-    pawn_plan_only_in_better_line: onlyIn(pushes[other], pushes[played], san(pos, played)),
+    pawn_plan_only_in_better_line: drawn(rp) ? null : onlyIn(pushes[other], pushes[played], san(pos, played)),
     after_each_line: leafDiff(leafOf(lines.alternative!), leafOf(lines.played!), pos.turn, pos),
     sf15_term_diff_alternative_minus_played: Object.fromEntries(diff.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))),
     sf15_term_diff_by_side: bySide(diff, sides[other], sides[played]),
@@ -1019,11 +1070,12 @@ export const llmWith = (apiKey: string): Llm => (system, facts, model, onText) =
     claim); with no `best`, the higher-scored of `move` and the engine's best other move. So its `played` is `move`,
     unless `move` is itself the better one (it is `best`, or it outscores the best other move): then `played` is the
     best other move, and the sheet says why `move` beats it. The panel,
-    the CLI and so the eval all build it here, so they all see the same sheet. `signal` stops the build (see abortable):
+    the CLI and so the eval all build it here, so they all see the same sheet. `history`: how the game got to `fen`, when
+    a position has repeated (see History). `signal` stops the build (see abortable):
     it then rejects with an AbortError once the engines are idle, and the next build's ucinewgame leaves no trace of it. */
-export async function factSheet(engines: Engines, fen: string, move: string, best: string | null = null, nodes = NODES, { signal }: { signal?: AbortSignal } = {}): Promise<FactSheet> {
-  let pos: Chess;
-  try { pos = position(fen); } catch { throw new Error('invalid position'); }
+export async function factSheet(engines: Engines, fen: string, move: string, best: string | null = null, nodes = NODES, { signal, history }: { signal?: AbortSignal; history?: History | null } = {}): Promise<FactSheet> {
+  let pos: Position;
+  try { pos = positionAfter(fen, history); } catch { throw new Error('invalid position'); }
   let played: string | undefined = parseMove(pos, move);
   const vs = best ? parseMove(pos, best) : null;
   const e: Engines & { idle?: () => Promise<PromiseSettledResult<string[]>[]> } = signal ? abortable(engines, signal) : engines;
@@ -1032,7 +1084,7 @@ export async function factSheet(engines: Engines, fen: string, move: string, bes
     await Promise.all([e.sf, e.sf2].map(x => x.until(['ucinewgame', 'isready'], l => l === 'readyok')));
     // you played lichess's move: still explain that move, against the best other move
     if (vs === played) played = await otherBest(e.sf, pos, played, nodes);
-    return await buildFacts(e, fen, played, vs, nodes);
+    return await buildFacts(e, fen, pos, played, vs, nodes);
   } finally {
     await e.idle?.();
   }
@@ -1074,10 +1126,11 @@ function planKind(pos: Position, score: Score, pv: string[], threatGain: number 
 }
 
 /** The plan sheet for the side to move in `fen`: the engine's best move and its line with labels (on sf only; the
-    lichess engine need not be on), what is on the board, the threat, and SF 15's terms where the line turns quiet. */
-export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes = NODES): Promise<PlanFacts> {
-  let pos: Chess;
-  try { pos = position(fen); } catch { throw new Error('invalid position'); }
+    lichess engine need not be on), what is on the board, the threat, and SF 15's terms where the line turns quiet.
+    `history` as for factSheet. */
+export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes = NODES, history?: History | null): Promise<PlanFacts> {
+  let pos: Position;
+  try { pos = positionAfter(fen, history); } catch { throw new Error('invalid position'); }
   if (pos.isEnd()) throw new Error('The game is over here: there is no plan to find.');
   await Promise.all([sf, sf2].map(e => e.until(['ucinewgame', 'isready'], l => l === 'readyok')));
   // the top two moves on sf2, at the same time as the main search: both scores come from one search, so they compare

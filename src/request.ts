@@ -9,7 +9,7 @@ import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, sa
 import { closed } from './closing.ts';
 import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, PLAN_SYSTEM, stepModels, systemFor } from './prompt.ts';
-import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine } from './explain.ts';
+import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine } from './explain.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
@@ -55,14 +55,14 @@ export interface TaskResult {
   shapes: BoardShapes | null;
   equal?: boolean;
 }
-/** The Explain task's request: the position, the move compared and lichess's top move (UCI). */
-export interface MoveRequest { fen: string; move: string; best?: string | null }
+/** The Explain task's request: the position, the move compared, lichess's top move (UCI) and the game's repetitions. */
+export interface MoveRequest { fen: string; move: string; best?: string | null; history?: History | null }
 /** Builds a fact sheet: factSheet(), or a sheetCache's get. */
-export type SheetBuilder = (engines: Engines, fen: string, move: string, best?: string | null) => Promise<FactSheet>;
+export type SheetBuilder = (engines: Engines, fen: string, move: string, best?: string | null, history?: History | null) => Promise<FactSheet>;
 /** explainMove()'s options. */
 export interface ExplainOptions extends AnswerOptions { onSheet?: (rows: ResultRow[], lines: string[]) => void; sheet?: SheetBuilder }
 /** findPlan()'s options. */
-export interface FindPlanOptions extends PlanOptions { sheet?: (engines: Engines, fen: string) => Promise<PlanFacts> }
+export interface FindPlanOptions extends PlanOptions { history?: History | null; sheet?: (engines: Engines, fen: string, history?: History | null) => Promise<PlanFacts> }
 /** What explainMove() returns. */
 export type Explained = Answer & { result: TaskResult };
 /** What findPlan() returns. */
@@ -128,15 +128,20 @@ async function checkNotPlaying(user: string | undefined) {
   if (status.some(s => s.playing) || playing.trim()) throw new Error('You are playing a game on lichess. No engine help during games.');
 }
 
-/** The fact sheets one panel has built, by `fen | move`, as promises, at most SHEETS: the requests' and the next
+/** What a sheet and a saved answer are kept under: the position and the move, with the game's repetitions when it has
+    any, since the same position is drawn after some moves and not after others. */
+const keyOf = (fen: string, move: string, history?: History | null) =>
+  `${fen}${history ? ` (${history.fen} ${history.sans.join(' ')})` : ''} | ${move}`;
+
+/** The fact sheets one panel has built, by keyOf(), as promises, at most SHEETS: the requests' and the next
     moves' built ahead. One engine job at a time.
-    - get(engines, fen, move, best): factSheet()'s sheet. A kept one serves when `best` is unset or is its alternative
+    - get(engines, fen, move, best, history): factSheet()'s sheet. A kept one serves when `best` is unset or is its alternative
       (a sheet built ahead has best = null: the engine's best other move); one still being built is waited for. Else
       the builds ahead stop and, once the engines are idle, the sheet is built and kept in the old one's place. A
       failed or stopped build never serves.
-    - prepare(engines, user, ahead): builds the sheets for `ahead` ([{fen, next}]) one at a time, each once lichess
+    - prepare(engines, user, ahead): builds the sheets for `ahead` ([{fen, next, history}]) one at a time, each once lichess
       confirms `user` is not in a game (fail closed: a refusal or an error ends it). Sheets only, never an LLM call.
-    - plan(engines, fen): planFacts()'s plan sheet. The builds ahead stop and, once the engines are idle, it is built:
+    - plan(engines, fen, history): planFacts()'s plan sheet. The builds ahead stop and, once the engines are idle, it is built:
       its searches wait their turn like a fact sheet's. Never kept.
     - stop(): stops the builds ahead; resolves once the engines are idle. */
 export function sheetCache() {
@@ -152,29 +157,29 @@ export function sheetCache() {
   const after = <T>(job: () => Promise<T>): Promise<T> => { const p = idle.then(job); idle = p.then(() => {}, () => {}); return p; };
   const stop = () => (ctl.abort(), idle);
   return {
-    async get(engines: Engines, fen: string, move: string, best: string | null = null) {
-      const key = `${fen} | ${move}`, sheet = await sheets.get(key)?.catch(() => null);
+    async get(engines: Engines, fen: string, move: string, best: string | null = null, history?: History | null) {
+      const key = keyOf(fen, move, history), sheet = await sheets.get(key)?.catch(() => null);
       if (sheet && (!best || sanToUci(fen, [best])[0] === sanToUci(fen, [sheet.alternative.move])[0])) return sheet;
       ctl.abort();
-      return keep(key, after(() => factSheet(engines, fen, move, best)));
+      return keep(key, after(() => factSheet(engines, fen, move, best, NODES, { history })));
     },
     async prepare(engines: Engines, user: string | undefined, ahead: AheadSpot[]) {
       ctl.abort();
       const { signal } = ctl = new AbortController();
       await idle; // the builds just stopped leave the Map first, so a key this list still wants is built again
       try {
-        for (const { fen, next } of ahead) {
-          const key = `${fen} | ${next}`;
+        for (const { fen, next, history } of ahead) {
+          const key = keyOf(fen, next, history);
           if (sheets.has(key)) continue;
           await checkNotPlaying(user);
           if (signal.aborted) return;
-          await keep(key, after(() => factSheet(engines, fen, next, null, NODES, { signal })));
+          await keep(key, after(() => factSheet(engines, fen, next, null, NODES, { signal, history })));
         }
       } catch {} // a refusal, an error or a stop: nothing more is built ahead
     },
-    plan(engines: Engines, fen: string) {
+    plan(engines: Engines, fen: string, history?: History | null) {
       ctl.abort();
-      return after(() => planFacts(engines, fen));
+      return after(() => planFacts(engines, fen, NODES, history));
     },
     stop,
   };
@@ -238,12 +243,12 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
 
 const SHAPES_KEY = "On the board, here and along the lines: green arrows show what your pieces attack or guard, red ones your opponent's. A yellow circle marks a piece with no defender.";
 
-/** The Explain task. {fen, move, best} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
+/** The Explain task. {fen, move, best, history} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
     compare against (SAN or UCI), best: lichess's top move (UCI, optional). The sheet comes from `sheet(engines, fen,
-    move, best)`: factSheet(), or a sheetCache's get. `onSheet(rows, lines)` hears the result's rows and lines once the
+    move, best, history)`: factSheet(), or a sheetCache's get. `onSheet(rows, lines)` hears the result's rows and lines once the
     sheet is built, before any LLM call; `llm` and the other `opts` go to answer(). */
-export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, { onSheet = () => {}, sheet: build = factSheet, ...opts }: ExplainOptions = {}): Promise<Explained> {
-  const sheet = await build(engines, req.fen, req.move, req.best);
+export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, { onSheet = () => {}, sheet: build = (e, fen, move, best, history) => factSheet(e, fen, move, best, NODES, { history }), ...opts }: ExplainOptions = {}): Promise<Explained> {
+  const sheet = await build(engines, req.fen, req.move, req.best, req.history);
   onSheet(explainRows(sheet, req.move), explainLines(sheet));
   const a = await answer(sheet, llm, opts);
   return { ...a, result: {
@@ -278,10 +283,10 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are
-    planShapes(). The sheet comes from `sheet(engines, fen)`: planFacts(), or a sheetCache's plan. The other `opts` go
-    to planAnswer(). */
-export async function findPlan(engines: Engines, fen: string, llm: Llm, { sheet: build = planFacts, ...opts }: FindPlanOptions = {}): Promise<Planned> {
-  const a = await planAnswer(await build(engines, fen), llm, opts);
+    planShapes(). The sheet comes from `sheet(engines, fen, history)`: planFacts(), or a sheetCache's plan. The other
+    `opts` go to planAnswer(). */
+export async function findPlan(engines: Engines, fen: string, llm: Llm, { history, sheet: build = (e, at, h) => planFacts(e, at, NODES, h), ...opts }: FindPlanOptions = {}): Promise<Planned> {
+  const a = await planAnswer(await build(engines, fen, history), llm, opts);
   const { best, also_good, side_to_move, plan_kind } = a.facts;
   return { ...a, result: {
     head: { label: `Plan for ${side_to_move}`, pill: plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
@@ -294,10 +299,10 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { sheet:
 }
 
 /** The saved answers: the results of Explain requests, in `storage` under `answers`: [[key, result]], oldest first, at
-    most ANSWERS. The key is the position's request: fen, move, best, depth, model and the extension's `version`, so
+    most ANSWERS. The key is the position's request: fen and move (see keyOf), best, depth, model and the extension's `version`, so
     each model keeps its own answer and a new release asks afresh. It does not hold the reasons sent: those change
     after every answer, and a position seen again must find its answer.
-    - find(req): the result saved for `req` ({fen, move, best, depth, model}), or undefined. A request finds the answer
+    - find(req): the result saved for `req` ({fen, move, best, history, depth, model}), or undefined. A request finds the answer
       that compares its two moves, as a sheetCache serves a sheet: with a `best`, the one saved for that best, or the
       one saved without a best whose engine move it is, whichever is the later; without one, the latest saved for any
       best.
@@ -306,8 +311,8 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { sheet:
       logged: it must not lose the answer just paid for. */
 function savedAnswers(storage: Store, version: string) {
   const all = async () => (await storage.get('answers')).answers ?? [];
-  const keys = ({ fen, move, best, depth, model }: SavedRequest) => {
-    const head = `${fen} | ${move} | `, tail = ` | ${depth ? 'depth' : ''} | ${model} | ${version}`;
+  const keys = ({ fen, move, best, history, depth, model }: SavedRequest) => {
+    const head = `${keyOf(fen, move, history)} | `, tail = ` | ${depth ? 'depth' : ''} | ${model} | ${version}`;
     return { head, tail, key: head + (best ?? '') + tail };
   };
   return {
@@ -431,14 +436,14 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
         // move! : checked on the next line
         const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: at, move: (move || at.next)!, depth, model };
         if (!asked.move) throw new Error('No move to explain here. Play one on the board, or type one to compare with.');
-        const { b } = asked, req = { fen: b.fen, move: asked.move, best: b.best, depth: asked.depth, model: asked.model };
+        const { b } = asked, req = { fen: b.fen, move: asked.move, best: b.best, history: b.history, depth: asked.depth, model: asked.model };
         await fairPlay(b.user, onStep);
         const saved = !again && await answers.find(req);
         if (saved) return { result: { ...saved, note: [saved.note, 'Saved answer.'].filter(Boolean).join(' ') }, saved: true, b, again: asked };
         const recent = await reasons.recent(b.game, b.path);
         const e = await started(onStep);
         onStep(`Analysing ${asked.move}`);
-        const a = await explainMove(e, { fen: b.fen, move: asked.move, best: b.best }, llm, { depth: asked.depth, model: asked.model,
+        const a = await explainMove(e, req, llm, { depth: asked.depth, model: asked.model,
           recent, sheet: sheets.get, onStep, onText, onSheet: onSheet && ((rows, lines) => onSheet(rows, lines, b)) });
         await answers.save(req, a);
         await reasons.keep(b.game, b.path, asked.move, a).catch(console.error);
@@ -453,7 +458,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       await fairPlay(b.user, onStep);
       const e = await started(onStep);
       onStep("Finding the engine's plan");
-      const { result } = await findPlan(e, b.fen, llm, { model, onStep, sheet: sheets.plan }); // its searches never run beside a build ahead
+      const { result } = await findPlan(e, b.fen, llm, { model, onStep, history: b.history, sheet: sheets.plan }); // its searches never run beside a build ahead
       return { result, b };
     }),
   };

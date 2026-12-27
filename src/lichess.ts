@@ -6,9 +6,10 @@
 // one as source text, the text esbuild wrote into the bundle, so each must stand alone there: no name from this file and no helper of the
 // build may appear in its body (test.ts builds the bundle and runs each one from that text).
 import { NODES } from './explain.ts';
+import type { History } from './explain.ts';
 
 /** One of the same side's next turns on the line (see readPage). */
-export interface AheadSpot { fen: string; path: string; next: string }
+export interface AheadSpot { fen: string; path: string; next: string; history?: History | null }
 /** What read() returns: the board's position (see readPage). */
 export interface BoardPosition {
   fen: string;
@@ -20,6 +21,7 @@ export interface BoardPosition {
   last: (AheadSpot & { best: string | undefined }) | null;
   game: string | null;
   practice: boolean;
+  history?: History | null;
 }
 /** A chessground shape: an arrow (orig to dest) or a circle (orig only). */
 export interface Shape { orig: string; dest?: string; brush: string }
@@ -79,7 +81,9 @@ declare global {
     lichess search of at least `minNodes`: that search stopped when the move was played, maybe after a moment, and a
     named best is explained as the better move whatever it scores. `game`: the study chapter's id, or the game's (null
     on a board that is no game, which lichess calls 'synthetic'). `practice`: startPractice can run here; never in a
-    study, where the moves played would be saved.
+    study, where the moves played would be saved. `history` (here, in `ahead` and in `last`): the moves since the last
+    capture or pawn move, or null when no position has stood on the board twice since then.
+    ponytail: one that stood there once is left out; it only matters to the evals deep in a line that comes back to it twice.
     The rule: where lichess allows its engine, and also in a study where it does not (computer analysis turned off,
     or an interactive lesson). Never with a game in progress or in a broadcast. Fails closed when any of that cannot
     be read. */
@@ -94,10 +98,17 @@ function readPage(minNodes: number): BoardPosition | { error: string } {
     const moves = engineOn ? n.ceval?.pvs?.[0]?.moves : undefined;
     return typeof moves === 'string' ? moves.split(' ')[0] : moves?.[0];
   };
+  const history = (line: TreeNode[]) => {
+    const since = line.slice(-1 - Number(line.at(-1)!.fen.split(' ')[4])); // the FEN counts the moves since then
+    const stood = since.map(n => n.fen.split(' ').slice(0, 4).join(' '));
+    return new Set(stood).size < stood.length ? { fen: since[0].fen, sans: since.slice(1).map(n => n.san!) } : null;
+  };
+  const line = ctrl.nodeList ?? [ctrl.node], on = [...line];
   const ahead: AheadSpot[] = [];
   for (let n: TreeNode | undefined = ctrl.node, path = ctrl.path, i = 1; i <= 4 && (n = n.children?.[0]); i++) {
     path += n.id;
-    if (i % 2 === 0 && n.children?.[0]) ahead.push({ fen: n.fen, path, next: n.children[0].san! });
+    on.push(n);
+    if (i % 2 === 0 && n.children?.[0]) ahead.push({ fen: n.fen, path, next: n.children[0].san!, history: history(on) });
   }
   const { id, san } = ctrl.node, before = ctrl.nodeList?.at(-2);
   const game = ctrl.study ? ctrl.study.data?.chapter?.id : ctrl.data?.game?.id;
@@ -108,9 +119,10 @@ function readPage(minNodes: number): BoardPosition | { error: string } {
     next: ctrl.node.children?.[0]?.san,
     user: document.querySelector('#user_tag')?.textContent.trim(),
     ahead,
-    last: before && san ? { fen: before.fen, path: ctrl.path.slice(0, -id.length), best: (before.ceval?.nodes ?? 0) >= minNodes ? best(before) : undefined, next: san } : null,
+    last: before && san ? { fen: before.fen, path: ctrl.path.slice(0, -id.length), best: (before.ceval?.nodes ?? 0) >= minNodes ? best(before) : undefined, next: san, history: history(line.slice(0, -1)) } : null,
     game: game && game !== 'synthetic' ? game : null,
     practice: !ctrl.study && !!(ctrl.isCevalAllowed?.() && ctrl.togglePractice && ctrl.flip && ctrl.bottomColor),
+    history: history(line),
   };
 }
 

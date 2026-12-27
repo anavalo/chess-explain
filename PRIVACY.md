@@ -1,6 +1,6 @@
 # chess-explain privacy policy
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 chess-explain is a browser extension that explains chess moves on lichess.org. It has no server of its
 own, collects no analytics, and its developer receives no data from it.
@@ -10,7 +10,8 @@ own, collects no analytics, and its developer receives no data from it.
 When you click **Explain** or **Find plan**, the extension reads from the lichess tab you have open:
 
 - the position on the board (FEN), lichess's top engine move, the next few moves of the game,
-  and the last move played with the position before it;
+  the last move played with the position before it, and, when the game has repeated a position, its moves
+  since the last capture or pawn move;
 - the id of the game or study chapter;
 - your lichess username, as shown on the page.
 

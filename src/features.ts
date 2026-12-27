@@ -18,7 +18,7 @@ export type Feature =
   | { kind: 'doubled'; file: FileName }
   | { kind: 'isolated'; file: FileName }
   | { kind: 'backward'; square: SquareName }
-  | { kind: 'shieldHole'; file: FileName }
+  | { kind: 'shieldHole'; file: FileName; pushed?: true }
   | { kind: 'kingInCentre' }
   | { kind: 'islands'; from: number; to: number }
   | { kind: 'islandCount'; count: number }
@@ -64,7 +64,7 @@ export const orNull = <T>(list: T[]): T[] | null => (list.length ? list : null);
 // ---- features: structural facts about one side's pawns and pieces, and the one place they are worded ----
 
 /** A feature's identity: two features with the same key are the same fact (two rooks on one open file are one). */
-export const key = (f: { kind: FeatureKind; square?: SquareName; file?: FileName; zone?: Zone }) => `${f.kind} ${f.square ?? f.file ?? f.zone ?? ''}`;
+export const key = (f: { kind: FeatureKind; square?: SquareName; file?: FileName; zone?: Zone; pushed?: true }) => `${f.kind} ${f.square ?? f.file ?? f.zone ?? ''}${f.pushed ? ' pushed' : ''}`;
 const uniq = (features: Feature[]): Feature[] => [...new Map(features.map(f => [key(f), f])).values()];
 
 /** The label kinds: how a feature of each kind reads on the fact sheet, without its owner, and a `sample` feature with
@@ -81,7 +81,9 @@ export const KINDS: { [K in FeatureKind]: Kind<K> } = {
   doubled: { word: f => `${f.file}-pawns doubled`, sample: { file: '<file>' } },
   isolated: { word: f => `${f.file}-pawn isolated`, sample: { file: '<file>' } },
   backward: { word: f => `pawn on ${f.square} backward`, sample: { square: '<square>' } },
-  shieldHole: { word: f => `king shield lost its ${f.file}-pawn`, sample: { file: '<file>' } },
+  // `pushed`: a pawn of that side still stands on the file, further up. Worded as what the board shows: it may have
+  // stood there from the start, behind the shield pawn that was taken, or have come from the next file
+  shieldHole: { word: f => (f.pushed ? `${f.file}-pawn too far up to shelter the king` : `king shield lost its ${f.file}-pawn`), sample: { file: '<file>' } },
   kingInCentre: { word: () => 'king still in the centre', sample: {} },
   islands: { word: f => `pawn islands ${f.from} to ${f.to}`, sample: { from: 'N', to: 'M' } }, // the count changed on one move
   islandCount: { word: f => `pawns in ${f.count} islands`, sample: { count: 'N' } }, // the count at the end of a line, when the two lines differ
@@ -227,14 +229,16 @@ export function passedPawns(board: Board, color: Color): Feature[] {
 }
 
 /** Holes in the pawn shield of `color`'s castled king (on its back rank, or within its first `ranks` ranks, not on the
-    d/e-file): files next to the king with no own pawn on the 2nd or 3rd rank. Files as in SF 15's shelter (king file
-    kept within b-g). */
+    d/e-file): files next to the king with no own pawn on the 2nd or 3rd rank, `pushed` when one stands further up the
+    file. Files as in SF 15's shelter (king file kept within b-g). */
 export function shieldHoles(board: Board, color: Color, ranks = 1): Feature[] {
   const out: Feature[] = [], k = board.kingOf(color), back = color === 'white' ? 0 : 7;
   if (k === undefined || Math.abs(squareRank(k) - back) >= ranks || squareFile(k) === 3 || squareFile(k) === 4) return out;
   const own = [...board.pawn.intersect(board[color])], c = Math.min(Math.max(squareFile(k), 1), 6);
-  for (let f = c - 1; f <= c + 1; f++)
-    if (!own.some(p => squareFile(p) === f && Math.abs(squareRank(p) - back) <= 2)) out.push({ kind: 'shieldHole', file: FILE_NAMES[f] });
+  for (let f = c - 1; f <= c + 1; f++) {
+    const pawns = own.filter(p => squareFile(p) === f);
+    if (!pawns.some(p => Math.abs(squareRank(p) - back) <= 2)) out.push({ kind: 'shieldHole', file: FILE_NAMES[f], ...pawns.length && { pushed: true } });
+  }
   return out;
 }
 

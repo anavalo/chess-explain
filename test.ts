@@ -21,7 +21,7 @@ import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSE
 import { closingOf } from './src/closing.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
-import type { Engine, Engines, FullFactSheet, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
+import type { Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
 import type { BoardPosition, AheadSpot, Run, Shape } from './src/lichess.ts';
 import type { ExplainAsk, ExplainGot, ExplainHooks, ExplainOptions, Explained, ExplainerSheet, PanelBoard, Reason, SavedAnswer, Store, Stored } from './src/request.ts';
 import type { Check, CheckArgs, CheckValue, ConceptClaim, Expect, PlanIdea, Verified } from './src/concepts.ts';
@@ -68,6 +68,8 @@ const legend = LEGEND.replace(/\s+/g, ' ');
 for (const [kind, { sample }] of Object.entries(KINDS))
   // @ts-expect-error: deliberate bad input, a sample's fields are placeholder text (see KINDS), not a real Feature
   if (sample) assert.ok(legend.includes(word({ kind, ...sample }, 'move')), `legend lacks ${kind}: ${word({ kind, ...sample }, 'move')}`);
+// @ts-expect-error: a placeholder again
+assert.ok(legend.includes(word({ kind: 'shieldHole', file: '<file>', pushed: true })));
 assert.equal(Object.values(KINDS).filter(k => !k.sample).length, 3); // pieceImbalance and badBishop: described, not quoted; space: not described
 
 // rule checks: each answer fails exactly the rules listed; move numbers, squares and ranks are not numbers
@@ -157,7 +159,19 @@ assert.deepEqual(labels('4k3/8/8/8/4P3/2N5/8/4K3 w - - 0 1', 'c3d5'), ['knight o
 // a passed pawn is not called isolated too; an isolated pawn an enemy pawn can still stop is
 assert.deepEqual(labels('4k3/8/8/3p4/2P5/8/8/4K3 w - - 0 1', 'c4d5'), ['your passed d-pawn']);
 assert.deepEqual(labels('4k3/4p3/8/3p4/2P5/8/8/4K3 w - - 0 1', 'c4d5'), ['your d-pawn isolated', "opp's e-pawn isolated"]);
-assert.deepEqual(labels('6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1', 'g2g4'), ['pawn gains space', 'your king shield lost its g-pawn']);
+assert.deepEqual(labels('6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1', 'g2g4'), ['pawn gains space', 'your g-pawn too far up to shelter the king']);
+assert.deepEqual(labels('6k1/8/8/8/8/5n2/5PPP/6K1 w - - 0 1', 'g2f3'), ['your f-pawns doubled', 'your king shield lost its g-pawn', 'your pawn islands 1 to 2']);
+// a pushed pawn that is taken is lost then; the shield pawn taken in front of a doubled one leaves that one, too far up;
+// a promotion takes no pawn from the shield
+assert.deepEqual(labels('6k1/8/8/7p/6P1/8/5P1P/6K1 b - - 0 1', 'h5g4').filter(l => /shield/.test(l)), ["opp's king shield lost its h-pawn", 'your king shield lost its g-pawn']);
+assert.deepEqual(labels('6k1/5pp1/8/6p1/8/8/1B3PPP/6K1 w - - 0 1', 'b2g7').filter(l => /shield|shelter/.test(l)), ["opp's g-pawn too far up to shelter the king"]);
+assert.deepEqual(labels('8/5kP1/8/8/8/8/5P1P/6K1 w - - 0 1', 'g7g8q').filter(l => /shield|shelter/.test(l)), []);
+// one side's g-pawn pushed and the other's gone: two facts, not one both sides share
+const shields = imbalances(pos('5rk1/5p1p/8/8/6P1/8/5P1P/5RK1 w - - 0 1'));
+assert.ok(shields.yours!.includes('g-pawn too far up to shelter the king') && shields.opponents!.includes('king shield lost its g-pawn'));
+assert.ok(!shields.both?.some(l => /shield/.test(l)));
+const gLines = leafDiff(pos('6k1/5ppp/8/8/6P1/8/5P1P/6K1 b - - 0 1'), pos('6k1/5ppp/8/8/8/8/5P1P/6K1 b - - 0 1'), 'white')!;
+assert.ok(gLines.only_after_alternative!.includes('your g-pawn too far up to shelter the king') && gLines.only_after_played!.includes('your king shield lost its g-pawn'));
 assert.deepEqual(labels('6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1', 'h2h3'), []); // luft keeps the shield
 // the e6 pawn is pinned to the e8 king by the e1 rook: it cannot take on d5, so the bishop is not there to win
 assert.equal(positionBefore(Chess.fromSetup(parseFen('1r2k3/3b1p1p/3qpP2/p2B1Pr1/1p1Q2p1/8/PPP4P/1K1RR3 b - - 2 23').unwrap()).unwrap())
@@ -560,7 +574,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   const board = lichessBoard(shipped('panel.js'));
   // one read for both flows; lichess's top move only while lichess shows its engine
   let page = fakePage();
-  assert.deepEqual(await board.read(), { fen: start, path: '', best: 'd2d4', next: 'e4', user: 'fable6', ahead: [], last: null, game: null, practice: false });
+  assert.deepEqual(await board.read(), { fen: start, path: '', best: 'd2d4', next: 'e4', user: 'fable6', ahead: [], last: null, game: null, practice: false, history: null });
   // the game: the study chapter's id, else the game's; none on a board that is no game
   fakePage({ data: { game: { id: 'AbCd1234' } } });
   assert.equal((await board.read()).game, 'AbCd1234');
@@ -578,7 +592,7 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   await assert.rejects(board.read(), refused);
   // and in a study where lichess does not allow it: computer analysis turned off, or an interactive lesson
   fakePage({ allowed: false, engineOn: false, study: {} });
-  assert.deepEqual(await board.read(), { fen: start, path: '', best: undefined, next: 'e4', user: 'fable6', ahead: [], last: null, game: null, practice: false });
+  assert.deepEqual(await board.read(), { fen: start, path: '', best: undefined, next: 'e4', user: 'fable6', ahead: [], last: null, game: null, practice: false, history: null });
   // but not in a broadcast or with a game in progress; an `ongoing` that cannot be read fails closed
   for (const page of [{ study: { relay: {} } }, { study: {}, ongoing: true }, { study: {}, ongoing: null }]) {
     fakePage({ allowed: false, ...page });
@@ -591,9 +605,9 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   const n3 = { id: 'cc', san: 'Nf3', fen: 'f3', children: [n4] }, n2 = { id: 'bb', san: 'e5', fen: 'f2', children: [n3] };
   const n1 = { id: 'aa', san: 'e4', fen: 'f1', children: [n2, { id: 'xx', san: 'c5', fen: 'side line', children: [{ san: 'Nf3' }] }] };
   Object.assign(page.ctrl, { path: '', node: { fen: start, children: [n1] } });
-  assert.deepEqual((await board.read()).ahead, [{ fen: 'f2', path: 'aabb', next: 'Nf3' }, { fen: 'f4', path: 'aabbccdd', next: 'Bb5' }]);
+  assert.deepEqual((await board.read()).ahead, [{ fen: 'f2', path: 'aabb', next: 'Nf3', history: null }, { fen: 'f4', path: 'aabbccdd', next: 'Bb5', history: null }]);
   Object.assign(page.ctrl, { path: 'aa', node: n1 });
-  assert.deepEqual((await board.read()).ahead, [{ fen: 'f3', path: 'aabbcc', next: 'Nc6' }]);
+  assert.deepEqual((await board.read()).ahead, [{ fen: 'f3', path: 'aabbcc', next: 'Nc6', history: null }]);
   // the move that led here, in the position it was played in: a side line's too (never its parent's first child), with
   // the engine's top move of that position, not of this one; none at the first position or with the engine off
   const tried = { id: 'yy', san: 'd4', fen: 'tried', children: [], ceval: { pvs: [{ moves: ['a7a6'] }] } };
@@ -601,23 +615,44 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
   const leaf = await board.read();
   assert.deepEqual([leaf.fen, leaf.path, leaf.best, leaf.next, leaf.ahead, leaf.last],
-    ['tried', 'aayy', 'a7a6', undefined, [], { fen: 'f1', path: 'aa', best: 'g8f6', next: 'd4' }]);
+    ['tried', 'aayy', 'a7a6', undefined, [], { fen: 'f1', path: 'aa', best: 'g8f6', next: 'd4', history: null }]);
   // that search stopped when the move was played: one shorter than the extension's own names no best
   from.ceval.nodes = NODES - 1;
-  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4' });
+  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4', history: null });
   from.ceval.nodes = NODES;
   Object.assign(page.ctrl, { path: 'aa', node: from, nodeList: [root, from] });
-  assert.deepEqual((await board.read()).last, { fen: start, path: '', best: undefined, next: 'e4' });
+  assert.deepEqual((await board.read()).last, { fen: start, path: '', best: undefined, next: 'e4', history: null });
   Object.assign(page.ctrl, { path: '', node: root, nodeList: [root] });
   assert.equal((await board.read()).last, null);
   page = fakePage({ engineOn: false });
   Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
-  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4' });
+  assert.deepEqual((await board.read()).last, { fen: 'f1', path: 'aa', best: undefined, next: 'd4', history: null });
   // a wrong try in an interactive lesson, where lichess allows no engine
   page = fakePage({ allowed: false, engineOn: false, study: { data: { chapter: { id: 'ch4pt3r1' } } } });
   Object.assign(page.ctrl, { path: 'aayy', node: tried, nodeList: [root, from, tried] });
   const lesson = await board.read();
-  assert.deepEqual([lesson.last, lesson.game], [{ fen: 'f1', path: 'aa', best: undefined, next: 'd4' }, 'ch4pt3r1']);
+  assert.deepEqual([lesson.last, lesson.game], [{ fen: 'f1', path: 'aa', best: undefined, next: 'd4', history: null }, 'ch4pt3r1']);
+  // the game's repetitions: 1.e4 e5, then the knights go out and back. The position after 1...e5 stands there again
+  // after ply 6 (its en passant square is gone by then: no black pawn could take), so from there each spot gets the moves since 1...e5; before it, none does
+  {
+    const sans = ['e4', 'e5', 'Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8', 'd4'], p = pos(start);
+    const nodes: Required<Pick<FakeNode, 'id' | 'fen' | 'children'>>[] & FakeNode[] = [{ id: '', fen: start, children: [] }];
+    for (const [i, uci] of sanToUci(start, sans).entries()) {
+      p.play(parseUci(uci)!);
+      nodes.push({ id: String(i + 10), san: sans[i], fen: makeFen(p.toSetup()), children: [] });
+      nodes[i].children.push(nodes[i + 1]);
+    }
+    const readAt = async (n: number) => {
+      page = fakePage();
+      Object.assign(page.ctrl, { path: nodes.slice(1, n + 1).map(x => x.id).join(''), node: nodes[n], nodeList: nodes.slice(0, n + 1) });
+      return board.read();
+    };
+    const since = (n: number) => ({ fen: nodes[2].fen, sans: sans.slice(2, n) });
+    const five = await readAt(5), six = await readAt(6), eleven = await readAt(11);
+    assert.deepEqual([five.history, five.ahead.map(a => a.history), five.last!.history], [null, [since(7), since(9)], null]);
+    assert.deepEqual([six.history, six.ahead.map(a => a.history), six.last!.history], [since(6), [since(8), since(10)], null]);
+    assert.deepEqual([eleven.history, eleven.last!.history], [null, since(10)]); // a pawn move ends it
+  }
   fakePage();
   delete globalThis.window.site!.analysis;
   await assert.rejects(board.read(), /Open a lichess analysis board or study/);
@@ -905,7 +940,11 @@ for (const by of ['material', 'mate', null] as const) {
       else if (line === 'isready') say('readyok');
       else if (line === 'eval') say('Final evaluation +0.10 (white side)');
       else if (line.startsWith('setoption name MultiPV value ')) multipv = Number(line.split(' ').pop());
-      else if (line.startsWith('position fen ')) fen = line.slice(13);
+      else if (line.startsWith('position fen ')) {
+        const [from, moves] = line.slice(13).split(' moves '), p = pos(from);
+        for (const m of moves?.split(' ') ?? []) p.play(parseUci(m)!);
+        fen = makeFen(p.toSetup());
+      }
       else if (line === 'stop') pending?.();
       else if (line.startsWith('go ')) {
         const p = pos(fen), firsts = (line.split(' searchmoves ')[1]?.split(' ') ?? legal(p)).slice(0, multipv), k = n++;
@@ -939,6 +978,26 @@ for (const by of ['material', 'mate', null] as const) {
     s0 = searches();
     assert.equal(await cache.get(eng, afterE4, 'e5', best), built);
     assert.equal(searches(), s0);
+  }
+  // a position the game has repeated: the searches get the moves since the last capture or pawn move, up to the next one
+  // in the line. It is another sheet than the bare position's, and one built ahead with it serves the request
+  const home = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3', history = { fen: start, sans: ['Nf3', 'Nf6', 'Ng1', 'Ng8'] };
+  const bare = await cache.get(eng, home, 'Nf3');
+  sent.length = 0;
+  await cache.prepare(eng, 'fable6', [{ fen: home, path: 'hh', next: 'Nf3', history }]);
+  const trail = `position fen ${start} moves g1f3 g8f6 f3g1 f6g8`;
+  assert.ok(sent.includes(trail) && sent.includes(`${trail} g1f3`) && !sent.includes(`position fen ${home}`));
+  assert.ok(!sent.some(l => /^position .* a2a3/.test(l)) && sent.some(l => /^position fen \S+\/P7\/1PPPPPPP\/RNBQKBNR b KQkq - 0 3$/.test(l)));
+  s0 = searches();
+  const repeated = await cache.get(eng, home, 'Nf3', null, history);
+  assert.equal(searches(), s0);
+  assert.notEqual(repeated, bare);
+  assert.equal(await cache.get(eng, home, 'Nf3'), bare);
+  // a plan's searches get them too; moves that do not lead to the position are left out
+  for (const [h, line] of [[history, trail], [{ ...history, sans: ['Nf3', 'Nf6'] }, `position fen ${home}`], [{ ...history, sans: ['Nf9'] }, `position fen ${home}`]] satisfies [History, string][]) {
+    sent.length = 0;
+    await planFacts(eng, home, 1, h);
+    assert.equal(sent.find(l => l.startsWith('position')), line);
   }
   // the same request again: its own sheet (kept)
   s0 = searches();
@@ -1177,6 +1236,13 @@ for (const by of ['material', 'mate', null] as const) {
     fresh(await explain(base, { depth: true }), 'Reason 3.');
     fresh(await explain(base, { model: 'm2' }), 'Reason 4.');
     fresh(await explain(base, {}, door('0.82')), 'Reason 5.');
+    // after a repetition the same position is another request, both ways
+    reply = () => 'Repeated.';
+    const twice = { ...base, game: null, history: { fen: start, sans: ['Nf3', 'Nf6', 'Ng1', 'Ng8'] } };
+    fresh(await explain(twice), 'Repeated.');
+    served(await explain(twice), 'Repeated.');
+    served(await explain(base), 'Reason 1.');
+    reply = next;
     // the same two moves are the same request: no best finds the answer saved for a best (the latest), and a best finds
     // the one saved without, when it is that answer's engine move (a5 here); another best asks afresh
     served(await explain({ ...base, best: undefined }), 'Reason 2.');
@@ -1334,7 +1400,7 @@ let calls: string[][] = [], proposer: string | null = null, picker = '[]';
 const stub = async (system: string, f: object, model: string, onText?: OnText) => (calls.push([system, model, ...onText ? ['streams'] : []]),
   system === PROPOSER ? proposer! : system === PICKER ? picker : (sheets.push(facts = f as ExplainerSheet), '(stub)'));
 // every sheet asked for below is a full one but the about-equal case's, which only lists its keys
-const ask = (fen: string, move: string, best: string, opts?: ExplainOptions) => explainMove(engines, { fen, move, best }, stub, opts) as Promise<Explained & { facts: ExplainerSheet }>;
+const ask = (fen: string, move: string, best: string | null, { history, ...opts }: ExplainOptions & { history?: History } = {}) => explainMove(engines, { fen, move, best, history }, stub, opts) as Promise<Explained & { facts: ExplainerSheet }>;
 try {
   const fen = 'r3k2r/1p1bbpp1/pqn1p2p/2ppP3/3P4/2PB1N2/PP1N1PPP/R2Q1RK1 w kq - 2 11';
   let r = await ask(fen, 'dxc5', 'c3c4');
@@ -1388,6 +1454,22 @@ try {
   // move link can play
   assert.match(r.facts.alternative.if_opp_plays_the_threat_at_once!, /^the threat move is no longer legal after your move\. Best play: 1\. you d5 .* 1\.\.\. opp Bd7 /);
   assert.match(linkMoves('1...Bd7', r.result.lines), /data-line="d5 Bd7"/);
+  // lichess game GgSKsisE: 36...Kh7 brings the position for the third time, and in 6jeKMycc 66.Kh3 lets Black do it with
+  // 66...Qg7, where the engine's line stops one move short. From the FEN alone both still win
+  for (const [at, from, sans, move, line] of [
+    ['4rr2/p4pk1/5p1p/8/2p2PQ1/Pq1p2PP/1P1B3K/1R6 b - - 9 36', '4rrk1/p4p2/5p1p/8/2p2P2/Pq1p1QPP/1P1B3K/1R6 w - - 0 32',
+      'Qg4+ Kh7 Qf5+ Kg7 Qg4+ Kh7 Qf5+ Kg7 Qg4+', 'Kh7', '36... you Kh7 (draw by repetition)'],
+    ['8/p7/kpQ4R/5p2/5B2/6P1/1q4K1/8 w - - 7 66', '8/pk4q1/1pQ4R/5p2/5B2/6PK/8/8 b - - 0 62', 'Ka6 Qa4+ Kb7 Qc6+ Ka6 Kg2 Qb2+', 'Kh3', '66... opp Qg7 (draw by repetition)'],
+  ]) {
+    r = await ask(at, move, null, { history: { fen: from, sans: sans.split(' ') } });
+    assert.deepEqual([facts.played.latest_sf_eval, facts.played.line_with_evals.endsWith(line), r.result.rows[1].punish], ['+0.00', true, false]);
+    // the game ends there: nothing after the two lines to compare
+    assert.deepEqual([facts.played.explained_fen, facts.after_each_line, facts.sf15_total_gap, facts.pawn_plan_only_in_better_line], [null, null, null, null]);
+  }
+  // game XgDwnCWx: White is losing and saves the game with 37.Kg3, which repeats: it prepares nothing
+  r = await ask('5rk1/5pp1/7p/8/Q4nP1/3b1P1P/P2q1B1K/4R3 w - - 11 37', 'Kh1', 'h2g3',
+    { history: { fen: '5rk1/4Rpp1/5n1p/8/Q5P1/3b1P1P/P2q1BK1/8 b - - 0 31', sans: 'Nd5 Re1 Nf4+ Kg3 Ne2+ Kg2 Nf4+ Kg3 Ne2+ Kh2 Nf4'.split(' ') } });
+  assert.deepEqual([facts.alternative.latest_sf_eval, /draw by repetition/.test(facts.alternative.line_with_evals), facts.prepares], ['+0.00', true, null]);
   // Kramnik-Leko 2001: Qa1 prepares Bxd5, which fails at once to Qb6 hitting the queen on b2.
   // With depth on: the proposer, then the explainer with the concepts entry and the verified concepts after the pawn plan
   calls = [];

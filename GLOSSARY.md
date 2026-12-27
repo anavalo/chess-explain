@@ -12,6 +12,10 @@ _Avoid_: facts block, sheet JSON
 The move an Explain request asks about: one the user types; else the next move of the game; else, where the line on the board ends, the move that led there.
 _Avoid_: played move (it may never have been played), asked move
 
+**History**:
+The moves since the game's last capture or pawn move, sent with a position only when one has already stood on the board twice since then. A FEN alone cannot show that a move draws by repetition.
+_Avoid_: move list, game
+
 **Better move**:
 The stronger of a fact sheet's two moves: the best move the request names, else the higher-scored of the compared move and the engine's best other move. A named best stays the better move even where the engine scores it lower.
 _Avoid_: engine move, best move

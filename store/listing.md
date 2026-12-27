@@ -84,8 +84,8 @@ prefers one move over another, and what plan its best line follows.
 **Permission justifications:**
 - `sidePanel`: the extension's whole interface is a side panel next to the lichess board.
 - `scripting`: when the user clicks Explain or Find plan, reads the position, lichess's engine move, the
-  last move played, the next few moves of the line, the id of the game or study chapter and the username
-  from the open lichess tab. After an explanation, reads the board again to prepare the next moves. Plays a
+  last move played, the next few moves of the line, the moves since the last capture or pawn move when a
+  position has repeated, the id of the game or study chapter and the username from the open lichess tab. After an explanation, reads the board again to prepare the next moves. Plays a
   line the user clicks, draws the answer's and the plan's arrows and circles on that board, and clears them.
   When the user clicks Punish, plays the losing move there, starts lichess's own practice mode and hides
   lichess's move list meanwhile.
