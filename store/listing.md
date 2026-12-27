@@ -5,10 +5,10 @@ The icon source is `icon.svg`; the PNGs in `extension/icons/` are rendered from 
 
 ## Store listing
 
-**Name:** chess-explain
+**Name** (from the manifest, max 75 characters): chess-explain: AI coach that explains lichess moves
 
 **Summary** (from the manifest, max 132 characters):
-Explains why lichess's engine move is better. Stockfish runs in the browser.
+Explains in plain words why your lichess move was a blunder. Stockfish runs in your browser. Needs a Claude API key.
 
 **Category:** Education
 
