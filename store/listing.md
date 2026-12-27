@@ -8,7 +8,7 @@ The icon source is `icon.svg`; the PNGs in `extension/icons/` are rendered from 
 **Name** (from the manifest, max 75 characters): chess-explain: AI coach that explains lichess moves
 
 **Summary** (from the manifest, max 132 characters):
-Explains in plain words why your lichess move was a blunder. Stockfish runs in your browser. Needs a Claude or OpenRouter API key.
+Explains in plain words why a lichess move was a blunder. Stockfish runs in your browser. Needs an Anthropic or OpenRouter API key.
 
 **Category:** Education
 
