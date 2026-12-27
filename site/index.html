@@ -411,7 +411,7 @@ for (const box of document.querySelectorAll('.dia')) {
 
 const sol = document.querySelector('.sol'), turnButton = document.querySelector('.turn');
 function turn(on) { sol.classList.toggle('turned', on); turnButton.lastChild.textContent = on ? 'Turn it back' : 'Turn the page round'; }
-turnButton.onclick = () => { turn(!sol.classList.contains('turned')); playOnce(); };
+turnButton.onclick = () => { const on = !sol.classList.contains('turned'); turn(on); if (on) playOnce(); };
 let playing, played;
 function playOnce() { // the first turn plays the blunder's line on the diagram; any press or key stops it
   if (played || still.matches || sol.querySelector('[aria-current]')) return;
