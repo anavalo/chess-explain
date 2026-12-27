@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chess-explain: why your lichess move was a blunder</title>
-<meta name="description" content="A free Chrome side panel for lichess. It explains in plain words why the engine’s move beats yours, and finds a plan when there is no blunder to explain.">
+<meta name="description" content="A free Chrome side panel for lichess. It explains in plain words why the engine’s move beats yours, and looks for a plan when there is no blunder to explain.">
 <link rel="canonical" href="https://anavalo.github.io/chess-explain/">
 <meta property="og:title" content="Lichess says blunder. chess-explain says why.">
 <meta property="og:description" content="A free, open source Chrome side panel for lichess. Stockfish finds the facts, Claude puts them into a few sentences.">
-<meta property="og:image" content="https://anavalo.github.io/chess-explain/card.png">
+<meta property="og:image" content="https://anavalo.github.io/chess-explain/card.jpg">
 <meta property="og:url" content="https://anavalo.github.io/chess-explain/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f7bfa6">
@@ -20,7 +20,7 @@
 <style>
 /* Two inks on pink paper. White never appears: every light shape is the paper showing through.
    Spot blue means one thing only: you can press it, or it just moved. */
-:root {
+:root { --grain: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .16 0 0 0 0 .08 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
   --paper: #f7bfa6; --ink: #17110e; --spot: #1238b4;
   --head: "Roboto Serif", "Besley", Georgia, serif;
   --text: "Domine", "Times New Roman", serif;
@@ -33,7 +33,7 @@
 html { background: var(--paper); scrollbar-color: var(--ink) var(--paper); scroll-behavior: smooth; }
 body {
   color: var(--ink); font: 400 14px/1.36 var(--text); overflow-x: clip;
-  background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .16 0 0 0 0 .08 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+  background: var(--grain);
 }
 ::selection { background: var(--spot); color: var(--paper); }
 :focus-visible { outline: 3px solid var(--spot); outline-offset: 3px; }
@@ -55,7 +55,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .folio nav { flex: 1; } .folio ul { list-style: none; padding: 0; display: flex; justify-content: space-between; }
 
 /* the streamer */
-h1 { font: 900 7.93cqw/.86 var(--head); font-stretch: 50%; font-variation-settings: "opsz" 144; letter-spacing: -.018em; white-space: nowrap; padding: 8px 0 10px; }
+h1 { font: 900 7.93cqw/.86 var(--head); font-stretch: 50%; font-variation-settings: "opsz" 144; letter-spacing: -.018em; white-space: nowrap; padding: 8px 0 20px; }
 h1, .name { filter: url(#ink); }
 
 /* six columns */
@@ -118,9 +118,9 @@ symbol [stroke="#ececec"] { stroke: var(--paper); }
 .turn:hover { background: var(--spot); }
 .turn svg { width: 24px; height: 24px; flex: none; transition: transform .8s cubic-bezier(.16, 1, .3, 1); }
 .answer { font-size: 16px; line-height: 1.43; }
-.sol .answer { flex: 1; display: flex; flex-direction: column; justify-content: center; background: var(--paper); border: 1px solid var(--ink); margin-top: -1px; padding: 12px 16px 13px; transition: transform .8s cubic-bezier(.16, 1, .3, 1); position: relative; z-index: 3; }
-.js .sol:not(.turned) .answer { transform: rotate(180deg); }
-html:not(.js) :is(.turn, .steps) { display: none; }
+.sol .answer { flex: 1; display: flex; flex-direction: column; justify-content: center; background: var(--grain); border: 1px solid var(--ink); margin-top: -1px; padding: 12px 16px 13px; transition: transform .8s cubic-bezier(.16, 1, .3, 1); position: relative; z-index: 3; }
+.js .sol:not(.turned) .answer { transform: rotate(180deg); cursor: pointer; }
+html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) .punish { display: block; }
 .turned .turn svg { transform: rotate(180deg); }
 .answer p + p { margin-top: 8px; }
 .answer h2, .answer h3 { font-size: 27px; margin: 0 0 5px; }
@@ -167,15 +167,15 @@ html:not(.js) :is(.turn, .steps) { display: none; }
   .name { top: 0; font-size: 12.9cqw; line-height: 1; padding-bottom: 6px; }
   .in { font-size: 15px; }
   .folio { padding: 7px 0 8px; font-size: 13.5px; } .folio nav { flex: 1; } .folio ul { gap: 0; justify-content: space-between; }
-  h1 { font-size: 12.3cqw; padding: 10px 0 9px; } h1 span { display: block; } h1 span + span { font-size: 21.8cqw; line-height: .84; }
+  h1 { font-size: 12.3cqw; padding: 10px 0 17px; } h1 span { display: block; } h1 span + span { font-size: 21.8cqw; line-height: .84; }
   .page { display: flex; flex-direction: column; padding-top: 10px; }
   .item::before, .dia::before, .coupon::before, .sol::before, .plan .answer::before { display: none; }
   .lead { display: contents; }
   .stand { font-size: 21px; line-height: 1.08; padding-bottom: 12px; } 
   .lead > :not(.stand) { order: 2; }
   .lead h2 { margin-top: 18px; }
-  .dia { margin-top: 14px; } .sol { margin-top: 4px; }
-  .frame { grid-template-columns: 14px minmax(0, 1fr) 16px; } .men { line-height: 16px; font-size: 12px; } .ranks, .files { font-size: 12px; }
+  .dia { display: contents; } .sol { margin-top: 4px; }
+  .frame, .plan .frame { grid-template-columns: 14px minmax(0, 1fr) 16px; position: sticky; top: 0; z-index: 4; width: min(100%, 56svh); margin: 12px auto 0; padding-top: 2px; background: var(--paper); } .men { line-height: 16px; font-size: 12px; } .ranks, .files { font-size: 12px; }
   .bwrap { box-shadow: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink); margin: 5px; } .ranks, .men { padding: 5px 0; } .files { padding: 3px 5px 0; }
   .cap { flex-wrap: wrap; gap: 8px 16px; padding: 6px 0 12px; }
   .steps button { padding: 13px 12px; }
@@ -183,7 +183,7 @@ html:not(.js) :is(.turn, .steps) { display: none; }
   .answer { font-size: 15px; line-height: 1.62; } .mv { padding: 3px 1px; }
   .turn { padding: 14px; }
   .streamer { white-space: normal; font-size: 13.4cqw; line-height: .9; margin-top: 24px; }
-  .plan .answer { margin-top: 2px; } .plan .lead { display: block; } .plan .dia { order: 1; margin-top: 12px; } .plan .answer { order: 2; } .plan .stand { padding-bottom: 6px; }
+  .plan .answer { margin-top: 2px; } .plan .lead { display: block; } .plan .frame, .plan .cap { order: 1; } .plan .answer { order: 2; } .plan .stand { padding-bottom: 6px; }
   .row { display: block; border-top: 0; } .row > * { border-top: 1px solid var(--ink); padding: 14px 0 20px; } .row.first > :first-child { border-top-width: 5px; } .row > * + *::before { display: none; }
   .row p, .row li { font-size: 15px; } .big { font-size: 38px; } .two { columns: auto; } .punish { grid-template-columns: 1fr; } .punish .bwrap { max-width: 340px; margin-bottom: 6px; } .punish figcaption { margin-bottom: 12px; padding-left: 5px; }
   .process { grid-template-columns: 1fr; gap: 14px; } .process li { display: grid; grid-template-columns: 38px 1fr; } .process li::before { font-size: 40px; }
@@ -220,16 +220,16 @@ html:not(.js) :is(.turn, .steps) { display: none; }
 
 <div class="page">
   <div class="lead">
-    <p class="stand">chess-explain is a free Chrome side panel for lichess. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It finds you a plan.</p>
+    <p class="stand">chess-explain is a free Chrome side panel for lichess. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It looks for a plan.</p>
     <h2>Bishop hits queen, forgets king</h2>
-    <p><span class="nb">18...Bf6</span> attacks the queen. It also gets mated in three. The engine wanted <span class="nb">18...Bg5</span>, +2.69 for Black, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
+    <p><span class="nb">18...Bf6</span> attacks the queen. It also gets mated in three. The engine wanted <span class="nb">18...Bg5</span>, which leaves Black well ahead, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
   </div>
 
   <section class="coupon" aria-label="Add to Chrome">
     <div class="cut">
       <dl>
-        <div><dt>The panel</dt><dd>free</dd></div>
-        <div><dt>You need</dt><dd>a lichess account</dd></div>
+        <div><dt>The panel</dt><dd>free, for Chrome on desktop</dd></div>
+        <div><dt>You need</dt><dd>a lichess account, logged in</dd></div>
         <div><dt>You also need</dt><dd>your own Anthropic API key</dd></div>
         <div><dt>Anthropic, per answer</dt><dd><a href="#cost">often 10 cents or more</a></dd></div>
       </dl>
@@ -269,7 +269,7 @@ html:not(.js) :is(.turn, .steps) { display: none; }
     <h3>How to read the diagram</h3>
     <p>The arrow is the first move. <span class="key"></span> A ring marks a square to use. <span class="key hit"></span> A broken ring marks a square to hit. In the extension they appear on your lichess board, in green and red.</p>
     <h3>No move needed</h3>
-    <p>There is nothing to compare and nothing to type. Go to a position and click Find plan. It works with lichess’s own engine switched off.</p>
+    <p>There is nothing to compare and nothing to type. Go to a position and click Find plan. It works with lichess’s own engine switched off. Sometimes it finds no clear plan and says so. You pay for the looking.</p>
   </div>
   <div class="answer" data-for="plan">
     <h3>The plan</h3>
@@ -299,39 +299,40 @@ html:not(.js) :is(.turn, .steps) { display: none; }
     <figure><div class="bwrap" data-game="punish"><div class="board" role="img"></div></div><figcaption>White to play and mate in three. You have read the solution. Look surprised.</figcaption></figure>
     <div>
       <h2 class="big">Now punish it yourself</h2>
-      <p>After a losing move, one click turns the board round. The panel plays the mistake on your lichess board and gives you the other side. You look for the reply, and lichess’s own engine defends and grades your moves.</p>
-      <p>The explanation stays hidden until you ask for it. This part never calls Claude, so it adds no cost.</p>
+      <p>When the move you explained hands your opponent the better game, the panel offers to let you punish it. It plays the mistake on your lichess board and gives you the other side. You look for the reply, and lichess’s own engine defends and grades your moves. Not in studies.</p>
+      <p>Your click hides the explanation until you ask for it back. It makes no new call to Claude, so it adds no cost.</p>
     </div>
   </section>
   <section class="w3" id="how">
     <h2 class="big">How it works</h2>
     <ol class="process">
-      <li><div>Stockfish runs in your browser and collects the facts: what each move threatens, what it leaves hanging, what every reply does to the evaluation.</div></li>
-      <li><div>Claude, Anthropic’s AI, turns the facts into a few sentences. It is told not to use a move or a square that is not in them.</div></li>
-      <li><div>Positional ideas are checked on the board first. An idea that fails its check is thrown away.</div></li>
+      <li><div>Stockfish runs in your browser and collects the facts: what each move threatens, what it leaves hanging, and the evaluation after every move of each line.</div></li>
+      <li><div>Claude, Anthropic’s AI, suggests positional ideas. Each one is checked on the board, and an idea that fails is thrown away.</div></li>
+      <li><div>Claude then turns the facts into a few sentences. It is told not to use a move or a square that is not in them.</div></li>
     </ol>
-    <p style="margin-top:12px">It takes about half a minute. Make a cup of tea, or use the time to guess the answer yourself.</p>
+    <p style="margin-top:12px">It takes a little while. Make a cup of tea, or use the time to guess the answer yourself.</p>
   </section>
 </div>
 
 <div class="row">
   <section class="w2" id="cost"><h2>What it costs</h2>
-    <p>The panel is free. The answers are not: Claude writes them on your own Anthropic API key, a paid access code that is billed separately from a Claude subscription.</p>
-    <p>By our estimate an answer often costs 10 cents or more with the default setting, and less with the lowest-cost one. Asking about the same move again shows the saved answer, for free.</p></section>
+    <p>The panel is free. The answers are not: Claude writes them on your own Anthropic API key, a paid access code you create <a href="https://platform.claude.com/settings/keys">on Anthropic’s site</a>. It is billed separately from a Claude subscription.</p>
+    <p>By our estimate an answer often costs 10 cents or more with the default setting, and less with the lowest-cost one. Ask about the same move again with the same settings and the saved answer is free, until the extension updates. Plans are not saved, so each one is paid for.</p></section>
   <section class="w2" id="privacy"><h2>What leaves your browser</h2>
-    <p>There is no server of ours, and nothing is sent to us. The position, the moves and the engine’s analysis go to Anthropic, to write the answer. Your lichess username goes to lichess, to check that you are not playing. Your key stays in your browser and goes only to Anthropic. <a href="https://github.com/anavalo/chess-explain/blob/main/PRIVACY.md">Privacy policy</a></p></section>
+    <p>There is no server of ours, and nothing is sent to us. The position, the moves, the engine’s analysis and short reasons from earlier answers about the same game go to Anthropic, to write the answer. Your lichess username goes to lichess, to check that you are not playing. Your key stays in your browser and goes only to Anthropic. <a href="https://github.com/anavalo/chess-explain/blob/main/PRIVACY.md">Privacy policy</a></p></section>
   <section><h2>Not during the game</h2>
-    <p>It refuses to work while you are playing. It will still be a blunder afterwards, and we can talk about it then.</p></section>
+    <p>It refuses to work while you have a game in progress on lichess, and a correspondence game counts. Log in, or it cannot check and refuses too. It will still be a blunder afterwards, and we can talk about it then.</p></section>
   <section><h2>Corrections</h2>
-    <p>The answers are written by AI and can be wrong, or miss the deeper reason. <a href="https://github.com/anavalo/chess-explain/issues">Report a bad explanation</a>. When two moves are about equal, it says so and makes no reason up.</p></section>
+    <p>The answers are written by AI and can be wrong, or miss the deeper reason. <a href="https://github.com/anavalo/chess-explain/issues">Report a bad explanation</a>. When two moves are about equal, it says so and makes no reason up. Standard chess only, in English only.</p></section>
 </div>
 
 <section class="cut last" aria-label="Get started">
   <h2 class="big">Bring your last loss</h2>
   <ol>
-    <li>Add chess-explain to Chrome and open it from the toolbar.</li>
-    <li>Put your Anthropic API key in its settings.</li>
-    <li>Open the game on lichess, go to the position before the blunder and click Explain.</li>
+    <li>Add chess-explain to Chrome.</li>
+    <li>Log in to lichess, open a finished game on the analysis board and click the chess-explain icon in Chrome’s toolbar. It opens on lichess only.</li>
+    <li>Put your Anthropic API key in its settings. There is a link there to get one.</li>
+    <li>Go to the position before the blunder and click Explain.</li>
   </ol>
   <a class="add" href="https://chromewebstore.google.com/detail/chess-explain/bjdphipaglklkipdgnafphplndgplipc">Add to Chrome</a>
 </section>
@@ -360,6 +361,9 @@ function draw(box, game, fen) {
     const n = game.side === 'black' ? 63 - i : i, r = n >> 3, f = n % 8, p = rows[r][f];
     return `<i class="sq ${(r + f) % 2 ? 'd' : 'l'}" data-sq="${'abcdefgh'[f]}${8 - r}">${p === '.' ? '' : `<svg class="pc"><use href="#${p < 'a' ? 'w' : 'b'}${p.toUpperCase()}"/></svg>`}</i>`;
   }).join('');
+  const names = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }, men = { White: [], Black: [] };
+  for (const sq of el.children) { const p = sq.querySelector('use')?.getAttribute('href'); if (p) men[p[1] === 'w' ? 'White' : 'Black'].push(`${names[p[2].toLowerCase()]} ${sq.dataset.sq}`); }
+  el.men = ` White: ${men.White.join(', ')}. Black: ${men.Black.join(', ')}.`;
   return el;
 }
 function marks({ side, shapes }) {
@@ -392,7 +396,7 @@ for (const box of document.querySelectorAll('.dia')) {
     [top.textContent, bottom.textContent] = game.side === 'black' ? [count.White, count.Black] : [count.Black, count.White];
     $('.cap strong').textContent = i ? label(l, i) : START[name][0];
     $('.cap span').textContent = !i ? START[name][1] : m.san.endsWith('#') ? 'Checkmate.' : NOTE[`${l} ${i}`] ?? `${m.fen.includes(' w ') ? 'White' : 'Black'} to play.`;
-    el.setAttribute('aria-label', `Chess diagram from ${game.side === 'black' ? 'Black' : 'White'}’s side, ${i ? 'after ' + label(l, i) : START[name][0]}.`);
+    el.setAttribute('aria-label', `Chess diagram from ${game.side === 'black' ? 'Black' : 'White'}’s side, ${i ? 'after ' + label(l, i) : START[name][0]}.` + el.men);
     back.hidden = reset.hidden = !i; next.hidden = !more;
     if (more) next.textContent = `Play ${label(l, i + 1)}`;
     text.querySelectorAll('.mv').forEach(b => b.dataset.m === `${l} ${i}` ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
@@ -403,12 +407,20 @@ for (const box of document.querySelectorAll('.dia')) {
   reset.onclick = () => { show(first, 0); next.focus(); };
   show(first, 0);
 }
-{ const box = document.querySelector('[data-game=punish]'), g = GAMES.punish; draw(box, g, g.lines.bad[0].fen).setAttribute('aria-label', 'Chess diagram from White’s side, after 18...Bf6. White to play.'); }
+{ const box = document.querySelector('[data-game=punish]'), g = GAMES.punish, el = draw(box, g, g.lines.bad[0].fen); el.setAttribute('aria-label', 'Chess diagram from White’s side, after 18...Bf6. White to play.' + el.men); }
 
 const sol = document.querySelector('.sol'), turnButton = document.querySelector('.turn');
 function turn(on) { sol.classList.toggle('turned', on); turnButton.lastChild.textContent = on ? 'Turn it back' : 'Turn the page round'; }
-turnButton.onclick = () => turn(!sol.classList.contains('turned'));
-sol.querySelector('.answer').addEventListener('focusin', () => turn(true)); // a move reached by keyboard or click: read it the right way up
+turnButton.onclick = () => { turn(!sol.classList.contains('turned')); playOnce(); };
+let playing, played;
+function playOnce() { // the first turn plays the blunder's line on the diagram; any press or key stops it
+  if (played || still.matches || sol.querySelector('[aria-current]')) return;
+  const moves = [...sol.querySelectorAll('[data-m^=bad]')]; played = true;
+  playing = setInterval(() => { moves.shift().click(); if (!moves.length) clearInterval(playing); }, 900);
+}
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => clearInterval(playing));
+sol.querySelector('.answer').addEventListener('click', () => turn(true));
+sol.querySelector('.answer').addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) turn(true); }); // keyboard only: a turn on mouse-down moves the link from under the click
 </script>
 </body>
 </html>
