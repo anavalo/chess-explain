@@ -1489,6 +1489,23 @@ try {
   const quoted = new Set([...(LEGEND + JUDGE + PAIR + PLAN_SYSTEM).matchAll(/"([a-z][a-z0-9_]*)"/g)].map(m => m[1]));
   assert.deepEqual([...quoted].filter(k => !keys.has(k) && !notFields.includes(k)), []);
   assert.ok(!/settled_within_two_moves|played_move_does/.test(PLAN_SYSTEM)); // fields of a fact sheet only
+  // the landing page: every position it can show is what its saved line gives, and every move link shows the move it plays
+  const page = readFileSync('site/index.html', 'utf8');
+  type Ply = { san: string; from: string; to: string; fen: string };
+  const games: Record<string, { lines: Record<string, Ply[]> }> = JSON.parse(page.match(/<script type="application\/json" id="games">(.*?)<\/script>/)![1]);
+  const played: Record<string, Ply[]> = Object.assign({}, ...['explain', 'plan'].map(g => games[g].lines));
+  for (const [{ fen }, ...plies] of Object.values(played)) {
+    const pos = position(fen);
+    sanToUci(fen, plies.map(p => p.san)).forEach((uci, i) => {
+      pos.play(parseUci(uci)!);
+      assert.equal(plies[i].fen, makeFen(pos.toSetup()));
+      if (!plies[i].san.startsWith('O-O')) assert.equal(uci.slice(0, 4), plies[i].from + plies[i].to);
+    });
+  }
+  const links = [...page.matchAll(/data-m="(\w+) (\d+)">([^<]+)</g)];
+  assert.ok(links.length > 10);
+  for (const [, line, i, text] of links) assert.equal(text.replace(/^\d+\.+/, ''), played[line][+i].san);
+  assert.equal(games.punish.lines.bad[0].fen, played.bad[1].fen);
   engines.save?.(); // a full run only: a failed one would leave out the searches after the failure
   console.log('ok');
 } finally {

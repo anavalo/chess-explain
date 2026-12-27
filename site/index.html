@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chess-explain: why your lichess move was a blunder</title>
+<meta name="description" content="A free Chrome side panel for lichess. It explains in plain words why the engine’s move beats yours, and finds a plan when there is no blunder to explain.">
+<link rel="canonical" href="https://anavalo.github.io/chess-explain/">
+<meta property="og:title" content="Lichess says blunder. chess-explain says why.">
+<meta property="og:description" content="A free, open source Chrome side panel for lichess. Stockfish finds the facts, Claude puts them into a few sentences.">
+<meta property="og:image" content="https://anavalo.github.io/chess-explain/card.png">
+<meta property="og:url" content="https://anavalo.github.io/chess-explain/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f7bfa6">
+<link rel="icon" href="icon.png">
+<script>document.documentElement.classList.add('js')</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Besley:wght@900&family=Domine:wght@400;700&family=Libre+Franklin:wght@600;700;900&family=Roboto+Serif:opsz,wdth,wght@8..144,50,800..900&display=swap">
+<style>
+/* Two inks on pink paper. White never appears: every light shape is the paper showing through.
+   Spot blue means one thing only: you can press it, or it just moved. */
+:root {
+  --paper: #f7bfa6; --ink: #17110e; --spot: #1238b4;
+  --head: "Roboto Serif", "Besley", Georgia, serif;
+  --text: "Domine", "Times New Roman", serif;
+  --goth: "Libre Franklin", "Franklin Gothic Medium", Arial, sans-serif;
+  --gap: 24px;
+  --hatch: repeating-linear-gradient(135deg, var(--ink) 0 1.7px, transparent 1.7px 5.2px);
+  --hatch-spot: repeating-linear-gradient(135deg, var(--spot) 0 2.6px, transparent 2.6px 5.2px);
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--paper); scrollbar-color: var(--ink) var(--paper); scroll-behavior: smooth; }
+body {
+  color: var(--ink); font: 400 14px/1.36 var(--text); overflow-x: clip;
+  background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .16 0 0 0 0 .08 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+}
+::selection { background: var(--spot); color: var(--paper); }
+:focus-visible { outline: 3px solid var(--spot); outline-offset: 3px; }
+a { color: var(--spot); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+a:hover { color: var(--ink); }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+.nb { white-space: nowrap; }
+
+.sheet { max-width: 1440px; margin: 0 auto; padding: 10px 40px 20px; }
+.in { container-type: inline-size; }
+
+/* masthead and ears */
+.mast { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--gap); }
+.name { font: 900 75px/64px "Besley", serif; letter-spacing: -.035em; padding-bottom: 16px; position: relative; top: -4px; }
+.ear { font: 600 12.5px/1.3 var(--goth); border: 2px solid var(--ink); padding: 7px 10px 8px; width: 214px; }
+.ear b { display: block; font: 900 22px/1 var(--head); font-stretch: 50%; margin-bottom: 3px; }
+.ear:last-child { justify-self: end; }
+.folio { display: flex; justify-content: space-between; align-items: center; gap: 24px; border-top: 5px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 4px 0 5px; font: 700 14px/1.3 var(--goth); }
+.folio nav { flex: 1; } .folio ul { list-style: none; padding: 0; display: flex; justify-content: space-between; }
+
+/* the streamer */
+h1 { font: 900 7.93cqw/.86 var(--head); font-stretch: 50%; font-variation-settings: "opsz" 144; letter-spacing: -.018em; white-space: nowrap; padding: 8px 0 10px; }
+h1, .name { filter: url(#ink); }
+
+/* six columns */
+.page { display: grid; grid-template-columns: 1.07fr repeat(3, .93fr) 1.07fr 1.07fr; grid-template-rows: auto 1fr; column-gap: var(--gap); border-top: 1px solid var(--ink); padding-top: 10px; }
+.page > * { position: relative; min-width: 0; }
+.dia::before, .coupon::before, .sol::before, .item::before, .plan .answer::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--gap) / -2); border-left: 1px solid var(--ink); }
+.coupon::before { bottom: -16px; }
+.lead { grid-area: 1 / 1 / 3 / 2; }
+.dia { grid-area: 1 / 2 / 3 / 5; }
+.coupon { grid-area: 1 / 5 / 2 / 7; }
+.sol { grid-area: 2 / 5 / 3 / 7; }
+
+.stand { font: 800 28px/1.06 var(--head); font-stretch: 50%; padding-bottom: 14px; }
+h2, h3 { font: 900 25px/1 var(--head); font-stretch: 50%; margin-bottom: 6px; text-wrap: balance; }
+.lead h2 { border-top: 1px solid var(--ink); padding-top: 11px; }
+.lead p + h2 { margin-top: 13px; }
+.item { padding-top: 9px; }
+.item::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--ink); }
+
+/* the diagram */
+.frame { display: grid; grid-template-columns: 18px minmax(0, 552px) 20px; grid-template-rows: auto 18px; justify-content: space-between; }
+.bwrap { position: relative; outline: 1px solid var(--ink); box-shadow: 0 0 0 4px var(--paper), 0 0 0 8px var(--ink); margin: 8px 8px 9px; }
+.board { display: grid; aspect-ratio: 1; }
+.sq { position: relative; display: block; aspect-ratio: 1; }
+.sq.d { background: var(--hatch); }
+.sq.from { background: var(--hatch-spot); }
+.sq.to { background: var(--spot); }
+.pc { position: absolute; inset: 1%; width: 98%; height: 98%; overflow: visible; filter: drop-shadow(1.6px 0 0 var(--paper)) drop-shadow(-1.6px 0 0 var(--paper)) drop-shadow(0 1.6px 0 var(--paper)) drop-shadow(0 -1.6px 0 var(--paper)); }
+.sq.to .pc { z-index: 2; }
+symbol [fill="#fff"], symbol [fill="#ececec"] { fill: var(--paper); }
+symbol [stroke="#ececec"] { stroke: var(--paper); }
+.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ranks, .files { display: grid; font: 700 13px/1 var(--goth); }
+.ranks i, .files i { font-style: normal; }
+.ranks { grid-template-rows: repeat(8, 1fr); align-items: center; padding: 8px 0; }
+.files { grid-column: 2; grid-template-columns: repeat(8, 1fr); text-align: center; padding: 3px 8px 0; }
+.men { display: flex; justify-content: space-between; writing-mode: vertical-rl; font: 700 13px/20px var(--goth); padding: 8px 0; }
+.cap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 0 0 5px; }
+.cap p { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 1.3; }
+.cap strong { font: 900 32px/1 var(--head); font-stretch: 50%; white-space: nowrap; }
+.steps { display: flex; gap: 8px; flex: none; }
+.steps button { font: 700 14px/1 var(--goth); border: 2px solid var(--spot); color: var(--spot); padding: 9px 11px; white-space: nowrap; }
+.steps button:hover { background: var(--spot); color: var(--paper); }
+.steps [hidden] { display: none; }
+
+/* the coupon */
+.cut { border: 2px dashed var(--ink); padding: 12px 14px 14px; }
+.cut dl { display: grid; gap: 3px; margin-bottom: 11px; font-size: 15px; line-height: 1.35; }
+.cut dl div { display: flex; align-items: baseline; gap: 6px; }
+.cut dt { font-weight: 700; white-space: nowrap; }
+.cut dl div::before { content: ""; order: 1; flex: 1; min-width: 16px; border-bottom: 2px dotted var(--ink); transform: translateY(-3px); }
+.cut dd { order: 2; }
+.add { display: block; background: var(--spot); color: var(--paper); font: 900 29px/1 var(--goth); letter-spacing: -.02em; text-align: center; text-decoration: none; padding: 17px 12px 18px; }
+.add:hover { background: var(--ink); color: var(--paper); }
+.add:active { transform: translateY(1px); }
+
+/* the solution, printed upside down */
+.sol { margin-top: 16px; padding-bottom: 12px; display: flex; flex-direction: column; }
+.turn { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; background: var(--ink); color: var(--paper); font: 900 20px/1 var(--goth); letter-spacing: -.01em; padding: 13px 14px; }
+.turn:hover { background: var(--spot); }
+.turn svg { width: 24px; height: 24px; flex: none; transition: transform .8s cubic-bezier(.16, 1, .3, 1); }
+.answer { font-size: 16px; line-height: 1.43; }
+.sol .answer { flex: 1; display: flex; flex-direction: column; justify-content: center; background: var(--paper); border: 1px solid var(--ink); margin-top: -1px; padding: 12px 16px 13px; transition: transform .8s cubic-bezier(.16, 1, .3, 1); position: relative; z-index: 3; }
+.js .sol:not(.turned) .answer { transform: rotate(180deg); }
+html:not(.js) :is(.turn, .steps) { display: none; }
+.turned .turn svg { transform: rotate(180deg); }
+.answer p + p { margin-top: 8px; }
+.answer h2, .answer h3 { font-size: 27px; margin: 0 0 5px; }
+.answer .src { font: 600 12px/1.3 var(--goth); }
+.mv { color: var(--spot); font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; white-space: nowrap; padding: 1px; margin: 0 -1px; }
+.mv:hover { color: var(--ink); }
+.mv[aria-current] { background: var(--spot); color: var(--paper); text-decoration: none; }
+
+
+/* the marks on a diagram: an arrow for a move, a solid ring for a square to use, a broken ring for a square to hit */
+.marks { overflow: visible; }
+.marks .halo { stroke: var(--paper); fill: none; } .marks .ink { stroke: var(--spot); fill: none; } .marks .tip { fill: var(--spot); stroke: var(--paper); stroke-width: .05; }
+.key { display: inline-block; width: 15px; height: 15px; border: 3px solid var(--spot); border-radius: 50%; vertical-align: -3px; margin-right: 2px; } .key.hit { border-style: dashed; }
+
+/* second streamer, second diagram: the plan */
+.streamer { font: 900 5.8cqw/.92 var(--head); font-stretch: 50%; font-variation-settings: "opsz" 144; letter-spacing: -.016em; white-space: nowrap; margin: 0; padding: 9px 0 11px; border-top: 5px solid var(--ink); filter: url(#ink); }
+.plan .lead { grid-area: 1 / 1; } .plan .answer { grid-area: 1 / 2 / 2 / 4; } .plan .dia { grid-area: 1 / 4 / 2 / 7; }
+.plan { grid-template-rows: auto; padding-bottom: 14px; } .plan .frame { grid-template-columns: 18px minmax(0, 1fr) 20px; } .plan .lead h3 { border-top: 1px solid var(--ink); padding-top: 11px; } .plan .lead p + h3 { margin-top: 13px; } .plan .lead .stand + h3 { margin-top: 0; }
+.plan .answer ol { padding-left: 1.25em; margin: 8px 0; } .plan .answer li + li { margin-top: 6px; } .plan .answer li::marker { font: 900 16px var(--goth); }
+.plan .answer .closing { border: 1px solid var(--ink); padding: 9px 12px 10px; margin-top: 11px; }
+
+/* the small news */
+.row { display: grid; grid-template-columns: repeat(6, 1fr); column-gap: var(--gap); border-top: 1px solid var(--ink); }
+.row > * { position: relative; min-width: 0; padding: 12px 0 18px; }
+.row > * + *::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--gap) / -2); border-left: 1px solid var(--ink); }
+.row.first { border-top-width: 5px; }
+.row p, .row li { font-size: 15px; line-height: 1.42; } .row p + p { margin-top: 8px; }
+.w2 { grid-column: span 2; } .w3 { grid-column: span 3; } .w4 { grid-column: span 4; }
+.big { font-size: 46px; line-height: .95; letter-spacing: -.012em; margin-bottom: 10px; }
+.two { columns: 2; column-gap: var(--gap); }
+.punish { display: grid; grid-template-columns: minmax(0, 300px) 1fr; gap: 0 20px; align-items: start; } .punish .bwrap { margin-top: 10px; } .punish figcaption { font: 700 14px/1.3 var(--goth); padding: 1px 8px 0; }
+.process { list-style: none; counter-reset: n; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); }
+.process li { counter-increment: n; } .process li::before { content: counter(n); display: block; font: 900 46px/1 var(--head); font-stretch: 50%; margin-bottom: 5px; }
+
+/* the last coupon and the imprint */
+.last { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 28px; align-items: center; margin: 10px 0 18px; padding: 20px 24px 22px; }
+.last .big { margin: 0; font-size: 54px; } .last ol { padding-left: 1.2em; font-size: 16px; line-height: 1.4; } .last li + li { margin-top: 5px; } .last li::marker { font: 900 16px var(--goth); }
+.imprint { border-top: 5px solid var(--ink); padding: 9px 0 4px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 28px; font: 600 13px/1.45 var(--goth); }
+
+@media (min-width: 1180px) and (max-width: 1400px) { .stand { font-size: 25px; } .sol .answer { font-size: 15px; } .plan .answer { font-size: 15px; } .cut dl { font-size: 14px; } .big { font-size: 40px; } .last .big { font-size: 46px; } }
+@media (max-width: 1179px) {
+  .sheet { max-width: 640px; padding: 10px 16px 32px; }
+  .mast { display: block; } .ear { display: none; }
+  .name { top: 0; font-size: 12.9cqw; line-height: 1; padding-bottom: 6px; }
+  .in { font-size: 15px; }
+  .folio { padding: 7px 0 8px; font-size: 13.5px; } .folio nav { flex: 1; } .folio ul { gap: 0; justify-content: space-between; }
+  h1 { font-size: 12.3cqw; padding: 10px 0 9px; } h1 span { display: block; } h1 span + span { font-size: 21.8cqw; line-height: .84; }
+  .page { display: flex; flex-direction: column; padding-top: 10px; }
+  .item::before, .dia::before, .coupon::before, .sol::before, .plan .answer::before { display: none; }
+  .lead { display: contents; }
+  .stand { font-size: 21px; line-height: 1.08; padding-bottom: 12px; } 
+  .lead > :not(.stand) { order: 2; }
+  .lead h2 { margin-top: 18px; }
+  .dia { margin-top: 14px; } .sol { margin-top: 4px; }
+  .frame { grid-template-columns: 14px minmax(0, 1fr) 16px; } .men { line-height: 16px; font-size: 12px; } .ranks, .files { font-size: 12px; }
+  .bwrap { box-shadow: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink); margin: 5px; } .ranks, .men { padding: 5px 0; } .files { padding: 3px 5px 0; }
+  .cap { flex-wrap: wrap; gap: 8px 16px; padding: 6px 0 12px; }
+  .steps button { padding: 13px 12px; }
+  .cut dl { font-size: 13.5px; } .cut dl div { gap: 5px; } .cut dl div::before { min-width: 8px; } .cut { padding: 10px 12px 12px; }
+  .answer { font-size: 15px; line-height: 1.62; } .mv { padding: 3px 1px; }
+  .turn { padding: 14px; }
+  .streamer { white-space: normal; font-size: 13.4cqw; line-height: .9; margin-top: 24px; }
+  .plan .answer { margin-top: 2px; } .plan .lead { display: block; } .plan .dia { order: 1; margin-top: 12px; } .plan .answer { order: 2; } .plan .stand { padding-bottom: 6px; }
+  .row { display: block; border-top: 0; } .row > * { border-top: 1px solid var(--ink); padding: 14px 0 20px; } .row.first > :first-child { border-top-width: 5px; } .row > * + *::before { display: none; }
+  .row p, .row li { font-size: 15px; } .big { font-size: 38px; } .two { columns: auto; } .punish { grid-template-columns: 1fr; } .punish .bwrap { max-width: 340px; margin-bottom: 6px; } .punish figcaption { margin-bottom: 12px; padding-left: 5px; }
+  .process { grid-template-columns: 1fr; gap: 14px; } .process li { display: grid; grid-template-columns: 38px 1fr; } .process li::before { font-size: 40px; }
+  .last { grid-template-columns: 1fr; gap: 16px; padding: 16px 14px; } .last .big { font-size: 40px; } .last a.add { padding: 19px 12px 20px; }
+  .imprint { display: grid; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .answer, .turn svg { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="wK" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path stroke-linejoin="miter" d="M22.5 11.63V6M20 8h5"/><path fill="#fff" stroke-linecap="butt" stroke-linejoin="miter" d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path fill="#fff" d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10z"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></symbol><symbol id="wQ" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0m16.5-4.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/><path stroke-linecap="butt" d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14z"/><path stroke-linecap="butt" d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path fill="none" d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0"/></g></symbol><symbol id="wR" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path stroke-linecap="butt" d="M9 39h27v-3H9zm3-3v-4h21v4zm-1-22V9h4v2h5V9h5v2h5V9h4v5"/><path d="m34 14-3 3H14l-3-3"/><path stroke-linecap="butt" stroke-linejoin="miter" d="M31 17v12.5H14V17"/><path d="m31 29.5 1.5 2.5h-20l1.5-2.5"/><path fill="none" stroke-linejoin="miter" d="M11 14h23"/></g></symbol><symbol id="wB" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path stroke-linejoin="miter" d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5"/></g></symbol><symbol id="wN" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path fill="#fff" d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path fill="#fff" d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"/><path fill="#000" d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5"/></g></symbol><symbol id="wP" viewBox="0 0 45 45"><path fill="#fff" stroke="#000" stroke-linecap="round" stroke-width="1.5" d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z"/></symbol><symbol id="bK" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path stroke-linejoin="miter" d="M22.5 11.6V6"/><path fill="#000" stroke-linecap="butt" stroke-linejoin="miter" d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path fill="#000" d="M11.5 37a22.3 22.3 0 0 0 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10z"/><path stroke-linejoin="miter" d="M20 8h5"/><path stroke="#ececec" d="M32 29.5s8.5-4 6-9.7C34.1 14 25 18 22.5 24.6v2.1-2.1C20 18 9.9 14 7 19.9c-2.5 5.6 4.8 9 4.8 9"/><path stroke="#ececec" d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></symbol><symbol id="bQ" viewBox="0 0 45 45"><g fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><g stroke="none"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/></g><path stroke-linecap="butt" d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5z"/><path stroke-linecap="butt" d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path fill="none" stroke-linecap="butt" d="M11 38.5a35 35 1 0 0 23 0"/><path fill="none" stroke="#ececec" d="M11 29a35 35 1 0 1 23 0m-21.5 2.5h20m-21 3a35 35 1 0 0 22 0m-23 3a35 35 1 0 0 24 0"/></g></symbol><symbol id="bR" viewBox="0 0 45 45"><g fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path stroke-linecap="butt" d="M9 39h27v-3H9zm3.5-7 1.5-2.5h17l1.5 2.5zm-.5 4v-4h21v4z"/><path stroke-linecap="butt" stroke-linejoin="miter" d="M14 29.5v-13h17v13z"/><path stroke-linecap="butt" d="M14 16.5 11 14h23l-3 2.5zM11 14V9h4v2h5V9h5v2h5V9h4v5z"/><path fill="none" stroke="#ececec" stroke-linejoin="miter" stroke-width="1" d="M12 35.5h21m-20-4h19m-18-2h17m-17-13h17M11 14h23"/></g></symbol><symbol id="bB" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><g fill="#000" stroke-linecap="butt"><path d="M9 36c3.4-1 10.1.4 13.5-2 3.4 2.4 10.1 1 13.5 2 0 0 1.6.5 3 2-.7 1-1.6 1-3 .5-3.4-1-10.1.5-13.5-1-3.4 1.5-10.1 0-13.5 1-1.4.5-2.3.5-3-.5 1.4-2 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path stroke="#ececec" stroke-linejoin="miter" d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5"/></g></symbol><symbol id="bN" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path fill="#000" d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path fill="#000" d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-1-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-2 2.5-3c1 0 1 3 1 3"/><path fill="#ececec" stroke="#ececec" d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0m5.43-9.75a.5 1.5 30 1 1-.86-.5.5 1.5 30 1 1 .86.5"/><path fill="#ececec" stroke="none" d="m24.55 10.4-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34s-5.79-6.64-9.19-7.16z"/></g></symbol><symbol id="bP" viewBox="0 0 45 45"><path stroke="#000" stroke-linecap="round" stroke-width="1.5" d="M22.5 9a4 4 0 0 0-3.22 6.38 6.48 6.48 0 0 0-.87 10.65c-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47a6.46 6.46 0 0 0-.87-10.65A4.01 4.01 0 0 0 22.5 9z"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ink" x="-1%" y="-5%" width="102%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="1.5" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+
+<div class="sheet"><div class="in">
+<header>
+  <div class="mast">
+    <p class="ear"><b>Free</b>Open source, GPL-3.0. For Chrome on desktop.</p>
+    <p class="name">chess-explain</p>
+    <p class="ear"><b>Bring your own key</b>It needs your own Anthropic API key, and lichess.</p>
+  </div>
+  <div class="folio">
+    <nav aria-label="Main"><ul>
+      <li><a href="#plan">Find a plan</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#cost">What it costs</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="https://github.com/anavalo/chess-explain">GitHub</a></li>
+    </ul></nav>
+  </div>
+</header>
+
+<main>
+<h1><span>Lichess says blunder.</span> <span>Here is why.</span></h1>
+
+<div class="page">
+  <div class="lead">
+    <p class="stand">chess-explain is a free Chrome side panel for lichess. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It finds you a plan.</p>
+    <h2>Bishop hits queen, forgets king</h2>
+    <p><span class="nb">18...Bf6</span> attacks the queen. It also gets mated in three. The engine wanted <span class="nb">18...Bg5</span>, +2.69 for Black, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
+  </div>
+
+  <section class="coupon" aria-label="Add to Chrome">
+    <div class="cut">
+      <dl>
+        <div><dt>The panel</dt><dd>free</dd></div>
+        <div><dt>You need</dt><dd>a lichess account</dd></div>
+        <div><dt>You also need</dt><dd>your own Anthropic API key</dd></div>
+        <div><dt>Anthropic, per answer</dt><dd><a href="#cost">often 10 cents or more</a></dd></div>
+      </dl>
+      <a class="add" href="https://chromewebstore.google.com/detail/chess-explain/bjdphipaglklkipdgnafphplndgplipc">Add to Chrome</a>
+    </div>
+  </section>
+
+  <section class="dia" data-game="explain" aria-label="The blunder">
+    <div class="frame">
+      <div class="ranks" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i></div>
+      <div class="bwrap"><div class="board" role="img"></div><svg class="marks" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
+      <div class="men"><span></span><span></span></div>
+      <div class="files" aria-hidden="true"><i>h</i><i>g</i><i>f</i><i>e</i><i>d</i><i>c</i><i>b</i><i>a</i></div>
+    </div>
+    <div class="cap">
+      <p aria-live="polite"><strong></strong><span></span></p>
+      <div class="steps"><button class="reset" hidden>Set it up again</button><button class="back" hidden>Back</button><button class="next"></button></div>
+    </div>
+  </section>
+
+  <section class="sol" data-for="explain" aria-label="Solution">
+    <button class="turn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3"/><path d="M19 2v6h-6"/><path d="M20 12a8 8 0 0 1-14 5.3"/><path d="M5 22v-6h6"/></svg><span>Turn the page round</span></button>
+    <div class="answer">
+      <h2>Solution</h2>
+      <p>White threatened Qh5, with mate to follow. Your Bf6 attacks the queen but leaves its road to h5 open, so White gives up a rook and mates: <button class="mv" data-m="bad 1">18...Bf6</button> <button class="mv" data-m="bad 2">19.Rh8+</button> <button class="mv" data-m="bad 3">Kxh8</button> <button class="mv" data-m="bad 4">20.Qh5+</button> <button class="mv" data-m="bad 5">Kg8</button> <button class="mv" data-m="bad 6">21.Qh7#</button>. The pawn on g6 covers f7 and h7, so your king has no way out.</p>
+      <p><button class="mv" data-m="good 1">Bg5</button> is much better: the protected bishop stands between the queen and h5, so this mate is gone.</p>
+      <p><b>Next time:</b> Before you attack a queen, look at every check your opponent can answer with, even rook sacrifices.</p>
+      <p class="src">A saved answer, cut to fit, otherwise word for word. Click a move and the board plays it.</p>
+    </div>
+  </section>
+</div>
+
+<h2 class="streamer" id="plan">No blunder to explain? Then ask it for a plan.</h2>
+<div class="page plan">
+  <div class="lead">
+    <p class="stand">The Plan tab gives the side to move a goal, a few steps with the engine’s moves, and the reason it works.</p>
+    <h3>How to read the diagram</h3>
+    <p>The arrow is the first move. <span class="key"></span> A ring marks a square to use. <span class="key hit"></span> A broken ring marks a square to hit. In the extension they appear on your lichess board, in green and red.</p>
+    <h3>No move needed</h3>
+    <p>There is nothing to compare and nothing to type. Go to a position and click Find plan. It works with lichess’s own engine switched off.</p>
+  </div>
+  <div class="answer" data-for="plan">
+    <h3>The plan</h3>
+    <p>Black’s king lost its d-pawn, so you want open lines there; Black wants the centre opened against your uncastled king.</p>
+    <p><b>Goal:</b> Open the b-file beside the king on c8 and aim your pieces at <b>c6</b> and <b>b7</b>.</p>
+    <ol><li>Push the b-pawn: <button class="mv" data-m="plan 1">13.b4</button> gains space, and after <button class="mv" data-m="plan 2">13...a6</button>, for example, <button class="mv" data-m="plan 3">14.b5</button> attacks the knight on <b>c6</b> and threatens to take it. The price is the c4 square, which becomes an outpost square for Black.</li><li>Recapture with the bishop: after <button class="mv" data-m="plan 4">14...axb5</button> <button class="mv" data-m="plan 5">15.Bxb5</button> your last undeveloped piece lands on <b>b5</b> and joins the queen against <b>c6</b>.</li><li>Bring the rook to <b>b1</b>: a likely line is <button class="mv" data-m="plan 6">15...h5</button> <button class="mv" data-m="plan 7">16.Rb1</button> <button class="mv" data-m="plan 8">Bf5</button> <button class="mv" data-m="plan 9">17.Rb2</button>, when the rook has left the bishop’s attack and you threaten Bxc6. Later in that line the queen comes over too, with <button class="mv" data-m="plan 19">22.Qb5</button> threatening Qxb7+.</li></ol>
+    <p><b>Why:</b> The b-file is closed now, but the pawn trade on b5 makes it semi-open for your rooks, right next to Black’s king. The knight on <b>c6</b> shields that king, and your bishop and queen both attack it.</p>
+    <p class="closing"><b>Rule:</b> we open files for our rooks with pawn breaks instead of waiting for one to appear.<br><b>Here:</b> Pushing your b-pawn to b5 opens the b-file for your rook.</p>
+    <p class="src">A saved answer, word for word. Click a move and the board plays it.</p>
+  </div>
+  <section class="dia" data-game="plan" aria-label="The position to plan in">
+    <div class="frame">
+      <div class="ranks" aria-hidden="true"><i>8</i><i>7</i><i>6</i><i>5</i><i>4</i><i>3</i><i>2</i><i>1</i></div>
+      <div class="bwrap"><div class="board" role="img"></div><svg class="marks" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
+      <div class="men"><span></span><span></span></div>
+      <div class="files" aria-hidden="true"><i>a</i><i>b</i><i>c</i><i>d</i><i>e</i><i>f</i><i>g</i><i>h</i></div>
+    </div>
+    <div class="cap">
+      <p aria-live="polite"><strong></strong><span></span></p>
+      <div class="steps"><button class="reset" hidden>Set it up again</button><button class="back" hidden>Back</button><button class="next"></button></div>
+    </div>
+  </section>
+</div>
+
+<div class="row first">
+  <section class="w3 punish">
+    <figure><div class="bwrap" data-game="punish"><div class="board" role="img"></div></div><figcaption>White to play and mate in three. You have read the solution. Look surprised.</figcaption></figure>
+    <div>
+      <h2 class="big">Now punish it yourself</h2>
+      <p>After a losing move, one click turns the board round. The panel plays the mistake on your lichess board and gives you the other side. You look for the reply, and lichess’s own engine defends and grades your moves.</p>
+      <p>The explanation stays hidden until you ask for it. This part never calls Claude, so it adds no cost.</p>
+    </div>
+  </section>
+  <section class="w3" id="how">
+    <h2 class="big">How it works</h2>
+    <ol class="process">
+      <li><div>Stockfish runs in your browser and collects the facts: what each move threatens, what it leaves hanging, what every reply does to the evaluation.</div></li>
+      <li><div>Claude, Anthropic’s AI, turns the facts into a few sentences. It is told not to use a move or a square that is not in them.</div></li>
+      <li><div>Positional ideas are checked on the board first. An idea that fails its check is thrown away.</div></li>
+    </ol>
+    <p style="margin-top:12px">It takes about half a minute. Make a cup of tea, or use the time to guess the answer yourself.</p>
+  </section>
+</div>
+
+<div class="row">
+  <section class="w2" id="cost"><h2>What it costs</h2>
+    <p>The panel is free. The answers are not: Claude writes them on your own Anthropic API key, a paid access code that is billed separately from a Claude subscription.</p>
+    <p>By our estimate an answer often costs 10 cents or more with the default setting, and less with the lowest-cost one. Asking about the same move again shows the saved answer, for free.</p></section>
+  <section class="w2" id="privacy"><h2>What leaves your browser</h2>
+    <p>There is no server of ours, and nothing is sent to us. The position, the moves and the engine’s analysis go to Anthropic, to write the answer. Your lichess username goes to lichess, to check that you are not playing. Your key stays in your browser and goes only to Anthropic. <a href="https://github.com/anavalo/chess-explain/blob/main/PRIVACY.md">Privacy policy</a></p></section>
+  <section><h2>Not during the game</h2>
+    <p>It refuses to work while you are playing. It will still be a blunder afterwards, and we can talk about it then.</p></section>
+  <section><h2>Corrections</h2>
+    <p>The answers are written by AI and can be wrong, or miss the deeper reason. <a href="https://github.com/anavalo/chess-explain/issues">Report a bad explanation</a>. When two moves are about equal, it says so and makes no reason up.</p></section>
+</div>
+
+<section class="cut last" aria-label="Get started">
+  <h2 class="big">Bring your last loss</h2>
+  <ol>
+    <li>Add chess-explain to Chrome and open it from the toolbar.</li>
+    <li>Put your Anthropic API key in its settings.</li>
+    <li>Open the game on lichess, go to the position before the blunder and click Explain.</li>
+  </ol>
+  <a class="add" href="https://chromewebstore.google.com/detail/chess-explain/bjdphipaglklkipdgnafphplndgplipc">Add to Chrome</a>
+</section>
+</main>
+
+<footer class="imprint">
+  <p>chess-explain is not affiliated with lichess, Stockfish or Anthropic.</p>
+  <p><a href="https://github.com/anavalo/chess-explain">Source code</a>, GPL-3.0. Pieces by Colin M.L. Burnett, GPLv2+.</p>
+  <p><a href="https://ko-fi.com/anavalo">Support it on Ko-fi</a></p>
+</footer>
+</div></div>
+
+<!-- Every position of the two saved answers, so the page needs no chess library. test.ts replays them. -->
+<script type="application/json" id="games">{"explain":{"side":"black","shapes":[{"orig":"e7","dest":"f6"}],"lines":{"bad":[{"fen":"r1bq1rk1/1p2b1p1/p5P1/3pQ3/8/2PB4/PP3PP1/R3K2R b KQ - 0 18"},{"san":"Bf6","from":"e7","to":"f6","fen":"r1bq1rk1/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"},{"san":"Rh8+","from":"h1","to":"h8","fen":"r1bq1rkR/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 b Q - 2 19"},{"san":"Kxh8","from":"g8","to":"h8","fen":"r1bq1r1k/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 w Q - 0 20"},{"san":"Qh5+","from":"e5","to":"h5","fen":"r1bq1r1k/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 b Q - 1 20"},{"san":"Kg8","from":"h8","to":"g8","fen":"r1bq1rk1/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 w Q - 2 21"},{"san":"Qh7#","from":"h5","to":"h7","fen":"r1bq1rk1/1p4pQ/p4bP1/3p4/8/2PB4/PP3PP1/R3K3 b Q - 3 21"}],"good":[{"fen":"r1bq1rk1/1p2b1p1/p5P1/3pQ3/8/2PB4/PP3PP1/R3K2R b KQ - 0 18"},{"san":"Bg5","from":"e7","to":"g5","fen":"r1bq1rk1/1p4p1/p5P1/3pQ1b1/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"},{"san":"O-O","from":"e1","to":"g1","fen":"r1bq1rk1/1p4p1/p5P1/3pQ1b1/8/2PB4/PP3PP1/R4RK1 b - - 2 19"},{"san":"Bg4","from":"c8","to":"g4","fen":"r2q1rk1/1p4p1/p5P1/3pQ1b1/6b1/2PB4/PP3PP1/R4RK1 w - - 3 20"},{"san":"Qh2","from":"e5","to":"h2","fen":"r2q1rk1/1p4p1/p5P1/3p2b1/6b1/2PB4/PP3PPQ/R4RK1 b - - 4 20"},{"san":"Bh6","from":"g5","to":"h6","fen":"r2q1rk1/1p4p1/p5Pb/3p4/6b1/2PB4/PP3PPQ/R4RK1 w - - 5 21"}]}},"plan":{"side":"white","shapes":[{"orig":"b2","dest":"b4"},{"orig":"c6","hit":true},{"orig":"b5"},{"orig":"b7","hit":true},{"orig":"b1"}],"lines":{"plan":[{"fen":"2kr3r/pppbqppp/2n5/3p4/3P4/P1Q1PNP1/1P3PP1/R3KB1R w KQ - 0 13"},{"san":"b4","from":"b2","to":"b4","fen":"2kr3r/pppbqppp/2n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 13"},{"san":"a6","from":"a7","to":"a6","fen":"2kr3r/1ppbqppp/p1n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 14"},{"san":"b5","from":"b4","to":"b5","fen":"2kr3r/1ppbqppp/p1n5/1P1p4/3P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 14"},{"san":"axb5","from":"a6","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1p1p4/3P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 15"},{"san":"Bxb5","from":"f1","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1B1p4/3P4/P1Q1PNP1/5PP1/R3K2R b KQ - 0 15"},{"san":"h5","from":"h7","to":"h5","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/R3K2R w KQ - 0 16"},{"san":"Rb1","from":"a1","to":"b1","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/1R2K2R b K - 1 16"},{"san":"Bf5","from":"d7","to":"f5","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/5PP1/1R2K2R w K - 2 17"},{"san":"Rb2","from":"b1","to":"b2","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R b K - 3 17"},{"san":"Rd6","from":"d8","to":"d6","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R w K - 4 18"},{"san":"a4","from":"a3","to":"a4","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R b K - 0 18"},{"san":"Na7","from":"c6","to":"a7","fen":"2k4r/npp1qpp1/3r4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R w K - 1 19"},{"san":"Bd3","from":"b5","to":"d3","fen":"2k4r/npp1qpp1/3r4/3p1b1p/P2P4/2QBPNP1/1R3PP1/4K2R b K - 2 19"},{"san":"Be4","from":"f5","to":"e4","fen":"2k4r/npp1qpp1/3r4/3p3p/P2Pb3/2QBPNP1/1R3PP1/4K2R w K - 3 20"},{"san":"Ne5","from":"f3","to":"e5","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2Pb3/2QBP1P1/1R3PP1/4K2R b K - 4 20"},{"san":"Bxd3","from":"e4","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/2QbP1P1/1R3PP1/4K2R w K - 0 21"},{"san":"Qxd3","from":"c3","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R b K - 0 21"},{"san":"Nc6","from":"a7","to":"c6","fen":"2k4r/1pp1qpp1/2nr4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R w K - 1 22"},{"san":"Qb5","from":"d3","to":"b5","fen":"2k4r/1pp1qpp1/2nr4/1Q1pN2p/P2P4/4P1P1/1R3PP1/4K2R b K - 2 22"}]}},"punish":{"side":"white","shapes":[],"lines":{"bad":[{"fen":"r1bq1rk1/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"}]}}}</script>
+<script>
+const GAMES = JSON.parse(document.getElementById('games').textContent), still = matchMedia('(prefers-reduced-motion: reduce)');
+const START = {
+  explain: ['Black to play', 'Black went 18...Bf6, the arrow. It gets mated in three.'],
+  plan: ['White to play', 'The first move is the arrow: 13.b4.'],
+}, NOTE = { 'good 1': 'The engine’s move, +2.69 for Black.', 'plan 1': 'The first move of the plan.' };
+
+function draw(box, game, fen) {
+  const el = box.querySelector('.board'), rows = fen.split(' ')[0].split('/').map(r => r.replace(/\d/g, n => '.'.repeat(+n)));
+  el.style.gridTemplateColumns = 'repeat(8, 1fr)';
+  el.innerHTML = Array.from({ length: 64 }, (_, i) => {
+    const n = game.side === 'black' ? 63 - i : i, r = n >> 3, f = n % 8, p = rows[r][f];
+    return `<i class="sq ${(r + f) % 2 ? 'd' : 'l'}" data-sq="${'abcdefgh'[f]}${8 - r}">${p === '.' ? '' : `<svg class="pc"><use href="#${p < 'a' ? 'w' : 'b'}${p.toUpperCase()}"/></svg>`}</i>`;
+  }).join('');
+  return el;
+}
+function marks({ side, shapes }) {
+  const at = s => [s.charCodeAt(0) - 96.5, 8.5 - s[1]].map(v => side === 'black' ? 8 - v : v);
+  return shapes.map(({ orig, dest, hit }) => {
+    const [x, y] = at(orig);
+    if (!dest) return ['halo', 'ink'].map((c, i) => `<circle class="${c}" cx="${x}" cy="${y}" r=".43" stroke-width="${i ? .08 : .15}" ${hit && i ? 'stroke-dasharray=".2 .137"' : ''}/>`).join('');
+    const [X, Y] = at(dest), d = Math.hypot(X - x, Y - y), u = (X - x) / d, v = (Y - y) / d, p = (a, b) => `${(x + u * a - v * b).toFixed(3)} ${(y + v * a + u * b).toFixed(3)}`;
+    const shaft = `M${p(.3, 0)}L${p(d - .4, 0)}`;
+    return `<path class="halo" d="${shaft}" stroke-width=".3"/><path class="ink" d="${shaft}" stroke-width=".18"/><path class="tip" d="M${p(d + .02, 0)}L${p(d - .46, .28)}L${p(d - .46, -.28)}Z"/>`;
+  }).join('');
+}
+
+for (const box of document.querySelectorAll('.dia')) {
+  const name = box.dataset.game, game = GAMES[name], text = document.querySelector(`[data-for=${name}]`), $ = s => box.querySelector(s), first = Object.keys(game.lines)[0];
+  const no = game.lines[first][0].fen.split(' ')[5] * 2 + (game.side === 'black');
+  const label = (l, i) => `${(no + i - 1) >> 1}${(no + i - 1) % 2 ? '...' : '.'}${game.lines[l][i].san}`;
+  const [reset, back, next] = ['.reset', '.back', '.next'].map($), [top, bottom] = box.querySelectorAll('.men span');
+  let line = first, at = 0;
+  function show(l, i, slide) {
+    line = l; at = i;
+    const m = game.lines[l][i], el = draw(box, game, m.fen), men = re => m.fen.split(' ')[0].match(re).length, more = game.lines[l][i + 1];
+    $('.marks').innerHTML = i ? '' : marks(game);
+    if (i) {
+      const [a, b] = [m.from, m.to].map(s => el.querySelector(`[data-sq=${s}]`));
+      a.classList.add('from'); b.classList.add('to');
+      if (slide && !still.matches) b.firstChild.animate([{ transform: `translate(${a.offsetLeft - b.offsetLeft}px, ${a.offsetTop - b.offsetTop}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    }
+    const count = { White: `White, ${men(/[A-Z]/g)} men`, Black: `Black, ${men(/[a-z]/g)} men` };
+    [top.textContent, bottom.textContent] = game.side === 'black' ? [count.White, count.Black] : [count.Black, count.White];
+    $('.cap strong').textContent = i ? label(l, i) : START[name][0];
+    $('.cap span').textContent = !i ? START[name][1] : m.san.endsWith('#') ? 'Checkmate.' : NOTE[`${l} ${i}`] ?? `${m.fen.includes(' w ') ? 'White' : 'Black'} to play.`;
+    el.setAttribute('aria-label', `Chess diagram from ${game.side === 'black' ? 'Black' : 'White'}’s side, ${i ? 'after ' + label(l, i) : START[name][0]}.`);
+    back.hidden = reset.hidden = !i; next.hidden = !more;
+    if (more) next.textContent = `Play ${label(l, i + 1)}`;
+    text.querySelectorAll('.mv').forEach(b => b.dataset.m === `${l} ${i}` ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
+  }
+  text.addEventListener('click', e => { const b = e.target.closest('.mv'); if (!b) return; const [l, i] = b.dataset.m.split(' '); show(l, +i, true); });
+  next.onclick = () => { show(line, at + 1, true); if (next.hidden) reset.focus(); };
+  back.onclick = () => { show(line, at - 1); if (!at) next.focus(); };
+  reset.onclick = () => { show(first, 0); next.focus(); };
+  show(first, 0);
+}
+{ const box = document.querySelector('[data-game=punish]'), g = GAMES.punish; draw(box, g, g.lines.bad[0].fen).setAttribute('aria-label', 'Chess diagram from White’s side, after 18...Bf6. White to play.'); }
+
+const sol = document.querySelector('.sol'), turnButton = document.querySelector('.turn');
+function turn(on) { sol.classList.toggle('turned', on); turnButton.lastChild.textContent = on ? 'Turn it back' : 'Turn the page round'; }
+turnButton.onclick = () => turn(!sol.classList.contains('turned'));
+sol.querySelector('.answer').addEventListener('focusin', () => turn(true)); // a move reached by keyboard or click: read it the right way up
+</script>
+</body>
+</html>
