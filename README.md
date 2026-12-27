@@ -125,7 +125,8 @@ You need Chrome (or another Chromium-based browser) and an
 [Anthropic API key](https://console.anthropic.com/).
 
 1. Install chess-explain from the [Chrome Web Store][store-link].
-2. Click the extension's toolbar icon to open the side panel.
+2. Log in to lichess, open a finished game on the analysis board and click the extension's toolbar
+   icon to open the side panel. It opens on lichess only.
 3. Set your API key in the panel's settings. It is stored in `chrome.storage.local` (this browser
    profile only, not synced) and sent only to the Anthropic API.
 
@@ -145,7 +146,7 @@ position**, above the moves, returns to the explained position.
 For a plan instead, switch to the **Plan** tab and click **Find plan**. It needs no move to compare
 with and works with lichess's engine off.
 
-Each explanation takes about half a minute. That is three engines running dozens of searches in a
+Each explanation takes a little while. That is three engines running dozens of searches in a
 browser tab, so make a cup of tea, or use the time to guess the answer yourself.
 
 The position, the two moves and the engine analysis are sent to Anthropic; your lichess username is

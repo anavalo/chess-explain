@@ -14,15 +14,21 @@
 <meta name="theme-color" content="#f7bfa6">
 <link rel="icon" href="icon.png">
 <script>document.documentElement.classList.add('js')</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Besley:wght@900&family=Domine:wght@400;700&family=Libre+Franklin:wght@600;700;900&family=Roboto+Serif:opsz,wdth,wght@8..144,50,800..900&display=swap">
+<link rel="preload" href="fonts/roboto-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* Served from here, not from Google. Licences: fonts/*-OFL.txt */
+@font-face { font-family: "Roboto Serif"; font-weight: 800 900; font-stretch: 50%; font-display: block; src: url(fonts/roboto-serif.woff2) format("woff2"); }
+@font-face { font-family: "Besley"; font-weight: 900; font-display: block; src: url(fonts/besley.woff2) format("woff2"); }
+@font-face { font-family: "Domine"; font-weight: 400 700; font-display: swap; src: url(fonts/domine.woff2) format("woff2"); }
+@font-face { font-family: "Libre Franklin"; font-weight: 600 900; font-display: swap; src: url(fonts/libre-franklin.woff2) format("woff2"); }
+/* if the condensed headline face does not load: a wide face made small enough that the one-line headlines still fit */
+@font-face { font-family: "Head fallback"; font-weight: 400 900; size-adjust: 70%; src: local("Georgia Bold"), local("Georgia-Bold"), local("Noto Serif Bold"), local("NotoSerif-Bold"), local("Liberation Serif Bold"), local("Times New Roman Bold"); }
 /* Two inks on pink paper. White never appears: every light shape is the paper showing through.
    Spot blue means one thing only: you can press it, or it just moved. */
 :root { --grain: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .16 0 0 0 0 .08 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
   --paper: #f7bfa6; --ink: #17110e; --spot: #1238b4;
-  --head: "Roboto Serif", "Besley", Georgia, serif;
+  --head: "Roboto Serif", "Head fallback", Georgia, serif;
   --text: "Domine", "Times New Roman", serif;
   --goth: "Libre Franklin", "Franklin Gothic Medium", Arial, sans-serif;
   --gap: 24px;
