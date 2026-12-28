@@ -36,7 +36,8 @@ lichess's own engine before you read the explanation.
 
 No mistake to explain, only a position? The Plan tab finds a plan for the side to move: a goal, a few
 steps with the engine's moves, and why it works. The first move and the squares the plan aims at are
-drawn on the board.
+drawn on the board. In a well-known pawn structure, such as the isolated queen pawn, you also see that side's
+usual plans.
 
 How it works:
 - Stockfish 19 runs in your browser and analyses the moves: the evaluation after every move of each

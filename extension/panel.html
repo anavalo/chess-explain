@@ -96,6 +96,9 @@
   .answer a[aria-current] { box-shadow: inset 0 0 0 1px var(--accent); } /* the move on the board */
   .answer code { font: 13px ui-monospace, monospace; }
   .answer .closing { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  .structure { font-size: 14px; }
+  .structure h3 { margin-bottom: 4px; }
+  .structure h3 + p { font-size: 13px; color: var(--muted); }
   .hunt { display: none; font-size: 14px; }
   .hunt p { margin: 0 0 8px; }
   .hunting .hunt { display: block; }
@@ -143,7 +146,7 @@
 <section data-view="plan" hidden>
   <button id="plan" type="button">Find plan</button>
   <div id="out-plan" class="out"></div>
-  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board.</p>
+  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.</p>
 </section>
 <p id="said" class="sr" role="status"></p>
 <script type="module" src="panel.js"></script>
