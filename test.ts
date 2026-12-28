@@ -77,8 +77,8 @@ const sheet: CheckedSheet & { played: { line_with_evals: string } } = { played: 
 const failed = (answer: string) => { const { read, found } = closingOf(answer); return [...found, ...checkAnswer(read, sheet)].map(c => c.rule); };
 assert.deepEqual(failed('After 12.Nf3 Nc6 your rook reaches the 7th rank.\nNext time: before a knight move, ask what it stops guarding.\nHere: your knight on f3 leaves e5.'), []);
 assert.deepEqual(failed('12.Nf3 wins.\nNext time: ask what Nf3 gives up.'), [15]); // a habit names no square
-assert.deepEqual(failed('word '.repeat(121)), [5]);
-assert.deepEqual(checkAnswer('word '.repeat(150), sheet, { maxWords: 200 }), []); // a plan may run to 200 words
+assert.deepEqual(failed('word '.repeat(151)), [5]);
+assert.deepEqual(checkAnswer('word '.repeat(180), sheet, { maxWords: 200 }), []); // a plan may run to 200 words
 assert.deepEqual(failed('12. Nf3 wins.'), [6]);
 assert.deepEqual(failed('12.Nf3 [takes] wins.'), [7]);
 assert.deepEqual(failed('12.Qh5 wins.'), [5]);
@@ -101,7 +101,7 @@ assert.deepEqual(failed('Next time: ask.\nHere: your rook.\nThen play on.'), [15
 assert.deepEqual(failed(`Next time: ${'word '.repeat(19)}`), [15]);
 // both limits are met by a line at the limit: 18 words of advice (bold or not), a tie of 12
 assert.deepEqual(failed(`**Next time:** ${'word '.repeat(18)}`), []);
-assert.deepEqual(failed(`${'word '.repeat(118)}\nNext time: ${'word '.repeat(18)}\nHere: ask.`), []); // the habit is outside the 120 words
+assert.deepEqual(failed(`${'word '.repeat(148)}\nNext time: ${'word '.repeat(18)}\nHere: ask.`), []); // the habit is outside the 150 words
 assert.deepEqual(failed(`12.Nf3 wins.\nRule: we trade.\nHere: ${'word '.repeat(12)}`), []);
 // a bent rule line's sentence is skipped too; a "Rule:" line with no "Here:" under it is the writer's own, and is read
 assert.deepEqual(failed('12.Nf3 wins.\nRule bent: we keep the initiative.\nHere: your rook.'), []);

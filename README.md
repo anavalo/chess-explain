@@ -223,6 +223,7 @@ The extension is TypeScript in `src/`, with no framework. `npm run build` bundle
 | `test-engines.json`        | The engine replies test.ts replays, recorded with `node test.ts --record`. |
 | `eval.ts`                  | The eval runner for positional explanations.                               |
 | `eval-sets/quiet-132.json` | The 132-position eval set it runs by default.                              |
+| `eval-sets/club-60.json`   | 60 positions from games between club players, for `--set`.                 |
 
 All commands below need [Node.js](https://nodejs.org/) 24.2 or newer, which runs the TypeScript directly, and `npm install`.
 
@@ -268,10 +269,10 @@ it before and after a change and diff the two folders. `--no-llm` writes the fac
 **Positional depth** switch does, and tells the judge what the checked ideas on a sheet mean; to compare a deep run
 with a plain one, judge both with `--deep`. `--facts DIR` reuses the fact sheets in `DIR`
 instead of running the engines, so a prompt or model change takes a minute or two instead of half an hour.
-`out-dir/summary.txt` lists the rule checks each answer fails: over 120 words, raw labels, a space after a move
+`out-dir/summary.txt` lists the rule checks each answer fails: over 150 words, raw labels, a space after a move
 number, a check or move that is not in the fact sheet, story words, evals or other numbers, naming the engine, and a
 "Next time:" line that is not last, runs over 18 words or names a square, and a "Here:" line over 12 words. The
-"Next time:" line and a rule's sentence do not count towards the 120 words.
+"Next time:" line and a rule's sentence do not count towards the 150 words.
 `--summary` re-checks
 an existing `out-dir` without a run. `--judge` (it needs an Anthropic key, as `--pair` does) also has Claude Opus grade each answer against its fact sheet:
 whether it finds the decisive point, which of its claims the facts do not support, and whether it invents a
@@ -281,7 +282,7 @@ second `--judge` only grades new answers. `--set FILE` runs a JSON list of `{id,
 of `eval-sets/quiet-132.json`; an entry with a `reference_reason` (a strong player's reason) also has the judge
 say whether the answer gives that reason. A position where the two moves are within 0.3 pawns gets the panel's
 plain "about as good" verdict, no LLM call, and is left out of the checks and the judge totals. Each run prints the judge totals, the median answer length and how
-many answers go over 120 words.
+many answers go over 150 words.
 
 ```sh
 node eval.ts --print explainer|judge|pair|picker|planner|plan|plan-picker [--model ID] [--set FILE] [--deep]
@@ -293,13 +294,16 @@ or the planner's and the plan writer's. Use it to run the explainer and judge as
 the API.
 
 ```sh
-node eval.ts --sample N --month YYYY-MM
+node eval.ts --sample N --month YYYY-MM [--elo MIN-MAX]
 ```
 
 draws N fresh positions from that month's [lichess database](https://database.lichess.org) (rapid and
-classical games, both players 1600-2200, the same quiet screen as the eval set) into
+classical games, both players rated 1600-2200 on lichess, or in the `--elo` range, the same quiet screen as the eval set) into
 `eval-sets/holdout-YYYY-MM.json`, for `--set`. It needs the `zstd` command and reads only the start of the
-file. Use these positions to measure a change, never to design one. `--masked` writes
+file. Use these positions to measure a change, never to design one. `eval-sets/club-60.json` was drawn this way
+from October and November 2026 (30 each) with `--elo 1900-2350`: lichess ratings run above over-the-board ones, and by
+[ChessDojo's conversion table](https://lichess.org/@/NoseKnowsAll/blog/introducing-a-universal-rating-converter-for-2024/X2QAH27t)
+that is roughly 1600-2100 FIDE. The table covers lichess classical only, so for rapid games the match is a guess. `--masked` writes
 `out-dir/<name>.masked.txt` per answer with both candidate moves hidden; a reader saves which move the text
 argues for in `<name>.masked.json` (`{"better": "<SAN>"}`), and the summary counts how often that is the
 better move.
