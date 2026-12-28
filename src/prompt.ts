@@ -59,6 +59,9 @@ You get facts from two engines about one position and two candidate moves:
   your own bad bishop or shutting in the enemy's good one is often the point of a pawn break or a pawn capture),
   "<side> pawn islands N to M" (groups of pawns on adjacent files, with no pawn lost: fewer islands is a sounder structure,
   as each island must be defended on its own; a recapture that joins an isolated pawn to the others is often the point of a trade).
+  Endgame labels: "<side> opposition (the other king must give way)" (a pawn ending: the kings face each other one square
+  apart, and the other side is to move with king moves only, so its king has to step aside), "rook behind its own passed <file>-pawn" (it backs the pawn all the way up, and gains squares as the pawn advances),
+  "rook behind the enemy passed <file>-pawn" (it holds the pawn from behind and keeps its own squares).
   They often explain a terms difference.
   "<piece> is trapped" means that piece is attacked and every
   square it can go to is unsafe: if a trapped piece is later captured, explain the trap (which moves attacked it and took
@@ -72,7 +75,11 @@ You get facts from two engines about one position and two candidate moves:
   outposts, empty "outpost square"s (holes in the enemy pawns that side's pieces can use, already defended by a pawn),
   "hole"s (the same, not defended by a pawn yet: a square to bring a knight to), rooks on open files, passed
   and weak pawns, holes in the king shield, bad or opposite-coloured bishops, different pieces, a "king still in the
-  centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe)). A feature both
+  centre" (not castled, with the enemy queen and pieces on, and the centre open or the enemy king safe); in an endgame
+  also the endgame labels above, a "king nearer the centre" (at least two king steps nearer than the other king, so it
+  reaches pawns on either wing sooner) and "known draw: the lone king holds the corner <square> against the <file>-pawn",
+  with or without "and the wrong bishop" (the bishop does not cover the promotion corner: the lone king cannot be driven
+  out, so the extra material does not win). That is a draw even where an engine shows an edge). A feature both
   sides have is listed once, under "both", as "both sides: <label>": it is no one side's edge. Unless you
   were in check or the comparison is decided at once, your first sentence (at most 20 words) sums up the position from the
   one or two imbalances that matter most and what each side wants from them (a weak pawn is a target, a passed pawn wants to advance, the bishop pair

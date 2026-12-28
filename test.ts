@@ -14,7 +14,7 @@ import {
   DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce, onlyPutOff,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
-import { KINDS, endNotes, holes, imbalances, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, space, word } from './src/features.ts';
+import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
 import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
@@ -300,6 +300,71 @@ const kid = 'r1bq1rk1/pppnn1bp/3p2p1/3Pp3/2P1P3/2N5/PP2BPPP/R1BQNRK1 w - - 0 1';
 assert.deepEqual(space(pos(kid).board, 'white').map(f => word(f)), ['more queenside space', 'more central space']);
 assert.deepEqual(space(pos(kid).board, 'black'), []);
 assert.deepEqual(space(pos('r4rk1/pp2n1bp/3p2p1/3Pp3/2P1P3/2N5/PP3PPP/R4RK1 w - - 0 1').board, 'white'), []);
+
+// endgames. The opposition: the side NOT to move has it
+const opposed = (fen: string) => (['white', 'black'] as const).filter(c => hasOpposition(pos(fen), c));
+assert.deepEqual(opposed('4k3/8/4K3/4P3/8/8/8/8 b - - 0 1'), ['white']); // the e6 king wins: Black must let it to d7 or f7
+assert.deepEqual(opposed('8/8/4k3/8/4K3/4P3/8/8 w - - 0 1'), ['black']); // the pawn is blocked by its own king: drawn
+assert.deepEqual(opposed('8/8/4k3/8/4K3/4P3/8/8 b - - 0 1'), ['white']);
+assert.deepEqual(opposed('8/8/8/2k1K3/8/3p4/3P4/8 w - - 0 1'), ['black']); // along a rank
+assert.deepEqual(opposed('8/8/4k3/8/4K3/8/4P3/8 w - - 0 1'), []); // e2-e3 passes the move back
+assert.deepEqual(opposed('8/8/4k3/8/3PK3/8/8/8 w - - 0 1'), []); // d4-d5+ is there
+assert.deepEqual(opposed('8/8/4k3/4p3/4K3/4P3/8/8 b - - 0 1'), []); // a pawn between the kings
+assert.deepEqual(opposed('8/8/2k5/8/4K3/4P3/8/8 w - - 0 1'), []); // diagonal
+assert.deepEqual(opposed('8/4k3/8/8/8/4K3/4P3/8 w - - 0 1'), []); // distant
+assert.deepEqual(opposed('8/8/4k3/8/4K3/8/8/8 w - - 0 1'), []); // no pawns: nothing to fight for
+assert.deepEqual(opposed('8/8/4k3/8/4K3/3pP3/8/8 w - - 0 1'), []); // Kxd3 is a free move
+assert.deepEqual(opposed('8/8/4k3/8/4K3/4P3/7n/8 w - - 0 1'), []); // not a pawn ending
+assert.deepEqual(opposed('7k/5K2/7P/8/8/8/8/8 b - - 0 1'), []); // not facing each other
+assert.deepEqual(opposed('8/3k1K2/4P3/8/8/8/8/8 b - - 0 1'), []); // the pawn's check moves the king
+assert.deepEqual(opposed('k7/P7/K7/8/8/8/8/8 b - - 0 1'), []); // stalemate
+assert.deepEqual(labels('4k3/8/3K4/4P3/8/8/8/8 w - - 0 1', 'd6e6'), ['your opposition (the other king must give way)']);
+assert.deepEqual(labels('8/8/3k4/8/4K3/4P3/8/8 b - - 0 1', 'd6e6'), ["opp's opposition (the other king must give way)"]);
+assert.deepEqual(labels('4k3/8/3K4/4P3/8/8/8/8 w - - 0 1', 'd6d5'), []);
+assert.deepEqual(imbalances(pos('4k3/8/4K3/4P3/8/8/8/8 b - - 0 1')), { yours: null, opponents: ['passed e-pawn', 'opposition (the other king must give way)', 'king nearer the centre'], both: null });
+
+// a king two steps nearer the centre, where the centre matters
+const nearer = (fen: string) => (['white', 'black'] as const).filter(c => kingNearerCentre(pos(fen).board, c));
+assert.deepEqual(nearer('8/pp3ppp/8/3k4/8/8/PP3PPP/6K1 w - - 0 1'), ['black']);
+assert.deepEqual(nearer('r7/pp3ppp/8/4k3/8/8/PP3PPP/R5K1 w - - 0 1'), ['black']);
+assert.deepEqual(nearer('8/pp2kppp/8/8/8/8/PP3PPP/6K1 w - - 0 1'), []); // one step nearer only
+assert.deepEqual(nearer('8/5ppp/8/3k4/8/8/5PPP/6K1 w - - 0 1'), []); // all the pawns on one wing: the g1 king is where it is needed
+assert.deepEqual(nearer('2q5/pp3ppp/8/3k4/8/8/PP3PPP/1Q4K1 w - - 0 1'), []); // with queens on it is a target
+assert.deepEqual(nearer('r1b2r2/pp3ppp/8/3k4/8/8/PP3PPP/R1B2RK1 w - - 0 1'), []); // three pieces a side: no endgame yet
+assert.deepEqual(nearer('8/8/8/3k4/8/8/8/R5K1 w - - 0 1'), []); // no pawns
+
+// a rook behind a passed pawn, Tarrasch's rule, with the a-pawn of Alekhine-Capablanca 1927 as the model
+const behind = (fen: string, sq: string) => { const b = pos(fen).board, s = parseSquare(sq)!; return rookBehind(b, s, b.getColor(s)!).map(f => word(f)); };
+assert.deepEqual(behind('8/1r3pk1/6p1/P6p/7P/6P1/5P2/R5K1 w - - 0 1', 'a1'), ['rook behind its own passed a-pawn']);
+assert.deepEqual(behind('r7/5pk1/6p1/P6p/7P/6P1/5P2/R5K1 w - - 0 1', 'a8'), []); // in front of it
+assert.deepEqual(behind('8/5pk1/6p1/P6p/7P/6P1/r4P2/1R4K1 w - - 0 1', 'a2'), ['rook behind the enemy passed a-pawn']);
+assert.deepEqual(behind('8/5pk1/6p1/7p/p6P/6P1/5P2/R5K1 w - - 0 1', 'a1'), []); // in front of a black pawn
+assert.deepEqual(behind('r7/5pk1/6p1/7p/p6P/6P1/5P2/6K1 w - - 0 1', 'a8'), ['rook behind its own passed a-pawn']);
+assert.deepEqual(behind('8/5pk1/6p1/P6p/7P/N5P1/5P2/R5K1 w - - 0 1', 'a1'), []); // a knight in between
+assert.deepEqual(behind('8/1p3pk1/6p1/P6p/7P/6P1/5P2/R5K1 w - - 0 1', 'a1'), []); // not passed: the b7 pawn covers a6
+assert.deepEqual(behind('3q4/5pk1/6p1/P6p/7P/6P1/5P2/R2Q2K1 w - - 0 1', 'a1'), []); // not an endgame
+// on a move: only when the rook gets behind the pawn, not when it stays there
+assert.deepEqual(labels('8/1r3pk1/6p1/P6p/7P/6P1/5P2/1R4K1 w - - 0 1', 'b1a1'), ['rook behind its own passed a-pawn']);
+assert.deepEqual(labels('8/1r3pk1/6p1/P6p/7P/6P1/5P2/R5K1 w - - 0 1', 'a1a4'), []);
+
+// the known draw with a rook pawn: the lone king at the corner, against no bishop or one that does not cover it
+const draw = (fen: string) => { const f = cornerDraw(pos(fen).board); return f && word(f); };
+const wrong = 'known draw: the lone king holds the corner h8 against the h-pawn and the wrong bishop';
+assert.equal(draw('7k/8/5K2/7P/8/3B4/8/8 w - - 0 1'), wrong);
+assert.equal(draw('8/6k1/8/5K1P/8/3B4/8/8 b - - 0 1'), wrong); // next to the corner is enough
+assert.equal(draw('k7/8/1K6/P7/8/8/8/8 w - - 0 1'), 'known draw: the lone king holds the corner a8 against the a-pawn');
+assert.equal(draw('8/8/8/8/p7/2b5/3k4/1K6 w - - 0 1'), null); // a1 is dark, and so is the c3 bishop: the right one
+assert.equal(draw('8/8/8/8/p7/3b4/3k4/1K6 w - - 0 1'), 'known draw: the lone king holds the corner a1 against the a-pawn and the wrong bishop');
+assert.equal(draw('7k/8/5K2/7P/8/4B3/8/8 w - - 0 1'), null); // the right bishop
+assert.equal(draw('8/5k2/8/5K1P/8/3B4/8/8 w - - 0 1'), null); // the king is not there yet
+assert.equal(draw('6k1/8/5K2/6P1/8/8/8/8 w - - 0 1'), null); // a knight pawn
+assert.equal(draw('7k/8/5K2/6PP/8/3B4/8/8 w - - 0 1'), null); // a second pawn on another file
+assert.equal(draw('7k/8/5K2/7P/8/3N4/8/8 w - - 0 1'), null); // a knight can drive the king out
+assert.equal(draw('7k/p7/5K2/7P/8/3B4/8/8 w - - 0 1'), null); // the king is not alone: a pawn move can spoil the stalemate
+assert.deepEqual(endNotes(pos('7k/8/5K2/7P/8/3B4/8/8 w - - 0 1'), 'black'), [wrong]);
+assert.ok(imbalances(pos('7k/8/5K2/7P/8/3B4/8/8 w - - 0 1')).both!.includes(wrong));
+// one line trades into the draw, the other keeps the right bishop
+assert.ok(leafDiff(pos('7k/8/5K2/7P/8/3B4/8/8 b - - 0 1'), pos('7k/8/5K2/7P/8/4B3/8/8 b - - 0 1'), 'white')!.only_after_alternative!.includes(wrong));
 
 // SF 15 terms: middlegame column with all pieces on, endgame column with none, from the asking side's view, in pawns
 const evalTable = ['|      Term    |    White    |    Black    |    Total    |', '|              |   MG    EG  |   MG    EG  |   MG    EG  |',
