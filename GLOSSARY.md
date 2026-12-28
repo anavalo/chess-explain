@@ -98,6 +98,14 @@ _Avoid_: concept, verified concept (those belong to a fact sheet)
 What the user gets for one plan sheet: a goal, two or three steps and a reason, written from the plan ideas, with a closing line when a rule of thumb fits.
 _Avoid_: answer (that one explains two moves)
 
+**Pawn structure**:
+A named arrangement of both sides' pawns (isolated queen pawn, Carlsbad), recognised on the board alone. One entry of the list in `src/structures.ts`.
+_Avoid_: formation, pawn feature (a feature is one side's single fact)
+
+**Usual plans**:
+What each side generally aims for in a pawn structure, shown with the plan and taken from a fixed list, without the engines or the model. Only the plans the board still allows are shown.
+_Avoid_: plan (that is written for the one position), plan idea
+
 ## Panel
 
 **Request**:

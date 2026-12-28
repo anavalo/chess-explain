@@ -184,9 +184,10 @@ async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], 
   }
 }
 
-/** The answer, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. */
-function answerText(text: string, lines: string[], b: BoardPosition) {
-  const area = out, answer = el('div', 'answer', { html: linkMoves(md(text), lines) });
+/** The answer, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. `cls`
+    adds a class: the pawn structure's plans are such a text too, in a box of their own. */
+function answerText(text: string, lines: string[], b: BoardPosition, cls = '') {
+  const area = out, answer = el('div', `answer ${cls}`.trim(), { html: linkMoves(md(text), lines) });
   answer.onclick = e => {
     const a = e.target instanceof Element && e.target.closest<HTMLElement>('a[data-line]');
     if (!a) return;
@@ -221,6 +222,7 @@ function render(result: TaskResult, b: BoardPosition) {
   moveRows(result, b);
   answerText(result.text, result.lines, b);
   if (result.note) el('p', 'note', { text: `${result.note} ` });
+  if (result.structure) answerText(result.structure, result.lines, b, 'card structure');
 }
 
 /** The lichess board of the active tab, with its `tab` id; null when that tab is not lichess. */
@@ -335,7 +337,7 @@ async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
   const s = staged();
   let got: PlanGot | null;
   try {
-    got = await requests.plan(board, llm, { model: model(), at }, { onStep: s.step });
+    got = await requests.plan(board, llm, { model: model(), at }, { onStep: s.step, onStructure: (text, b) => answerText(text, [], b, 'card structure') });
   } finally {
     s.done();
   }
@@ -366,7 +368,7 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: Vie
     await task(llmWith(apiKey), board);
   } catch (e) {
     console.error(e);
-    if (!hunting || name === 'plan') out.replaceChildren(); // the player still needs the way back
+    if (!hunting || name === 'plan') out.replaceChildren(...out.querySelectorAll('.structure')); // the player still needs the way back, and the usual plans hold without the engine's
     error((e as Error).message);
   } finally {
     setBusy(false);

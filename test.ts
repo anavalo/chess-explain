@@ -14,6 +14,7 @@ import {
   DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce, onlyPutOff,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
+import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
@@ -520,6 +521,52 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   assert.deepEqual(explainShapes(black, both, 'd5 e4 d4 e5')[0][1].map(s => s.brush), ['green', 'red']);
   const six = [...'abcfgh'].map(f => ({ ...held[0], checks: [{ pos: 'start', op: 'attacks', args: { from: `${f}2`, to: `${f === 'a' ? 'b' : f === 'h' ? 'g' : String.fromCharCode(f.charCodeAt(0) + 1)}3` }, expect: true, value: true, ok: true }] }));
   assert.equal(explainShapes(facts, six, 'a2 b3 b2 c3 c2 d3 f2 g3 g2 h3 h2')[0][1].length, 4);
+}
+// the named pawn structures: one position for each (pawns only here, the pieces are added), so none is hidden behind an
+// earlier one. Turned round, a position has the same structure and the same plans, for the other side on the turned squares
+{
+  const pawns: Record<string, string> = {
+    'Hanging pawns': 'p4ppp/1p2p3/8/2PP4/8/P4PPP', 'Isolated queen pawn': 'pp3ppp/4p3/8/3P4/8/PP3PPP',
+    'Carlsbad structure': 'pp3ppp/2p5/3p4/3P4/4P3/PP3PPP', 'Stonewall': 'pp3ppp/4p3/2pp4/3P1P2/2P1P3/PP4PP',
+    'Sicilian with a pawn on d5': '1p3ppp/p2p4/3Pp3/8/8/PPP2PPP', 'Sicilian with a hole on d5': '1p3ppp/p2p4/4p3/4P3/8/PPP2PPP',
+    'Hedgehog': '5ppp/pp1pp3/8/2P1P3/8/PP3PPP', 'Maroczy bind': 'pp2pp1p/3p2p1/8/2P1P3/8/PP3PPP',
+    'Space advantage with d5 against d6 and e7': 'pp2pp1p/3p2p1/3P4/4P3/8/PP3PPP', 'Benoni structure': 'pp3p1p/3p2p1/2pP4/4P3/8/PP3PPP',
+    'Symmetrical Benoni': 'pp3ppp/3p4/2pP4/2P5/8/PP3PPP', 'Closed Spanish centre': '5ppp/p2p4/1p1Pp3/2p1P3/2P5/PP3PPP',
+    "King's Indian centre with an open c-file": 'pp3p1p/3p2p1/3Pp3/4P3/8/PP3PPP',
+    "King's Indian centre with a pawn on c5": 'pp3p1p/3p2p1/2pPp3/2P1P3/8/PP3PPP', "King's Indian centre": 'ppp2p1p/3p2p1/3Pp3/2P1P3/8/PP3PPP',
+    "King's Indian centre with e4 free for a piece": 'ppp4p/3p4/3Ppp2/2P5/8/PP3PPP', "Open King's Indian centre": 'pp3p1p/2pp2p1/8/2P1P3/8/PP3PPP',
+    'Fixed centre, e4 against e5, with the d-file open': 'pp3ppp/2p5/4p3/2P1P3/8/PP3PPP',
+    'French structure with a backward e-pawn': 'pp4pp/4p3/3p4/3P4/8/PP3PPP', 'French structure with d4 free for a piece': 'pp3ppp/4p3/3pP3/8/8/PPP2PPP',
+    'French pawn chain': 'pp3ppp/4p3/2ppP3/3P4/2P5/PP3PPP', 'Queenside space with a pawn on c5': 'pp3ppp/4p3/2Pp4/3P4/8/PP3PPP',
+    'Dragon structure': 'pp2pp1p/3p2p1/8/4P3/8/PPP2PPP', 'Scheveningen structure': '1p3ppp/p2pp3/8/4P3/8/PPP2PPP',
+    'Caro-Kann structure': 'pp3ppp/2p1p3/8/3P4/2P5/PP3PPP', 'Slav structure': 'pp3ppp/2p1p3/8/3P4/4P3/PP3PPP',
+    'Grünfeld centre': 'pp2pp1p/6p1/8/3PP3/8/P4PPP', 'Queenside majority against kingside majority': 'pp3ppp/4p3/8/8/2P5/PP3PPP',
+    'Italian and Spanish centre': '1pp2ppp/p2p4/4p3/4P3/2PP4/PP3PPP', 'Symmetrical centre with an open c-file': 'pp3ppp/4p3/3p4/3P4/4P3/PP3PPP',
+    'Exchange French structure': 'pp3ppp/2p5/3p4/3P4/2P5/PP3PPP',
+  };
+  assert.deepEqual(Object.keys(pawns).sort(), STRUCTURES.map(s => s.name).sort());
+  const swap = (s: string) => s.replace(/[a-z]/gi, c => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+  const turn = (s: string) => s.replace(/([a-h])([1-8])/g, (_, f, r) => f + (9 - r)).replace(/light|dark/g, c => (c === 'light' ? 'dark' : 'light'));
+  for (const [name, p] of Object.entries(pawns)) {
+    const board = `r1bqnrk1/${p}/R1BQNRK1`, got = structurePlans(position(`${board} w - - 0 1`));
+    assert.equal(got?.name, name);
+    assert.ok(got!.sides.every(s => s.plans.length), name);
+    const other = structurePlans(position(`${swap(board).split('/').reverse().join('/')} b - - 0 1`))!;
+    assert.deepEqual([other.name, other.sides.map(s => s.side)], [name, ['black', 'white']]);
+    // where both sides fit the description, White's view is taken, so only the name is compared
+    if (!/Symmetrical centre|Exchange French|Italian/.test(name)) assert.deepEqual(other.sides.map(s => s.plans.map(x => turn(x.text))), got!.sides.map(s => s.plans.map(x => x.text)), name);
+  }
+  // the text: the side to move first; a pawn's way starts where it stands; the plan the engine's line plays is marked
+  const text = structureText(position('r2qr1k1/pp1nbppp/2p2n2/3p4/3P4/1PNBPN2/P1Q2PPP/R4RK1 w - - 0 12'), '12. you b4 (+0.30) 12... opp Ne4 (+0.30)')!;
+  assert.match(text, /^### Carlsbad structure\n\n[^\n]+\n\n\*\*White\*\*\n- Minority attack: .* The engine's line plays 12\.b4\.\n/);
+  assert.ok(text.indexOf('**White**') < text.indexOf('**Black**') && !/b7-b5/.test(text)); // no enemy pawn on b4 yet
+  // a plan whose pawn is gone, or cannot get past another pawn, is not given; nor one for a piece that is off the board
+  const plans = (fen: string) => structurePlans(position(fen))!.sides.flatMap(s => s.plans.map(x => x.text)).join('\n');
+  assert.doesNotMatch(plans('r2qr1k1/pp3ppp/2p5/3p4/3P4/4P3/P4PPP/R2Q1RK1 w - - 0 20'), /Minority|knight/);
+  assert.doesNotMatch(plans('r2q1rk1/pp2nppp/2n1p3/8/3P4/2p5/PP3PPP/R1BQ1RK1 w - - 0 15'), /light-squared/);
+  // no structure, or too few pieces left for its plans
+  assert.equal(structureText(position(start)), null);
+  assert.equal(structurePlans(position('6k1/pp3ppp/4p3/8/3P4/8/PP3PPP/3R2K1 w - - 0 30')), null);
 }
 // Find plan's deeper read: best:N / best_leaf name the plan line's positions; an idea keeps only targets its checks name
 const pSheet = {
@@ -1265,7 +1312,7 @@ for (const by of ['material', 'mate', null] as const) {
     here = at(start, '');
     log.length = 0;
     const steps: string[] = [], planned = (await requests.plan(board, async system => (system === PLANNER ? idea : 'The plan.'),
-      { model: 'm1', at: { fen: start, path: '' } }, { onStep: s => steps.push(s) }))!;
+      { model: 'm1', at: { fen: start, path: '' } }, { onStep: s => steps.push(s), onStructure: () => assert.fail('the start position has no structure') }))!;
     assert.deepEqual(log, [['play', start, '', []], 'read']);
     assert.deepEqual([planned.result.head!.label, planned.result.text, planned.b, steps], ['Plan for White', 'The plan.', here,
       ['Checking you are not in a game', 'Starting Stockfish', "Finding the engine's plan", 'Looking for plan ideas', 'Asking the model']]);
@@ -1656,7 +1703,7 @@ try {
   // the plan's result: a head over one row, the engine line to link, the shapes for the board
   assert.deepEqual(plan.result, { head: { label: 'Plan for White', pill: 'Positional' },
     rows: [{ kind: 'best', label: 'first move', move: 'f4', eval: plan.facts.best.latest_sf_eval }],
-    text: 'Push to **f4** with 1.f4.', lines: [plan.facts.best.line_with_evals], note: null,
+    text: 'Push to **f4** with 1.f4.', lines: [plan.facts.best.line_with_evals], note: null, structure: null,
     shapes: [[quiet, [{ orig: 'f2', dest: 'f4', brush: 'green' }, { orig: 'f4', brush: 'green' }]]] });
   assert.match(linkMoves(md(plan.result.text), plan.result.lines), /<strong>f4<\/strong> with <a href="#" data-line="f4">1\.f4<\/a>/);
   assert.deepEqual(plan.ideas.map(i => [i.concept, i.beyond_line, i.targets.map(t => t.square)]), [['kingside space', undefined, ['f4']], ['knight to the hole', true, ['b6']]]);

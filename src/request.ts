@@ -9,6 +9,7 @@ import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, sa
 import { closed } from './closing.ts';
 import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, PLAN_SYSTEM, stepModels, systemFor } from './prompt.ts';
+import { structureText } from './structures.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine } from './explain.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
@@ -54,6 +55,7 @@ export interface TaskResult {
   note: string | null;
   shapes: BoardShapes | null;
   equal?: boolean;
+  structure?: string | null;
 }
 /** The Explain task's request: the position, the move compared, lichess's top move (UCI) and the game's repetitions. */
 export interface MoveRequest { fen: string; move: string; best?: string | null; history?: History | null }
@@ -96,6 +98,8 @@ export interface ExplainHooks { onStep?: OnStep; onSheet?: (rows: ResultRow[], l
 export interface ExplainGot { result: TaskResult; saved: boolean; b: BoardPosition; again: Again | null; ahead: Promise<void> }
 /** panelRequests' plan() options. */
 export interface PlanAsk { model?: string; at?: { fen: string; path: string } | null }
+/** panelRequests' plan() callbacks: `onStructure` hears the position's structure text (see structureText), when it has one. */
+export interface PlanHooks { onStep?: OnStep; onStructure?: (text: string, b: BoardPosition) => void }
 /** What panelRequests' plan() resolves to (null when another request runs). */
 export interface PlanGot { result: TaskResult; b: BoardPosition }
 
@@ -218,7 +222,8 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     compared move the player may punish from the other side (see punishable). text: the answer or
     the plan (markdown). lines: the sheet lines a move link in the text may play, each from the request's position.
     note: a sentence under the text, or null. shapes: for the lichess board, by position, or null when there are none. equal: true on Explain's
-    about-equal verdict, where the panel offers Find plan for the position. */
+    about-equal verdict, where the panel offers Find plan for the position. structure: Find plan's second text, the usual
+    plans in the position's pawn structure (markdown, see structureText), or null when it has no named one. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
 /** Lichess's win chance in percent for the side a sheet's `cp` is for (mate scores count as its 1000 cp cap). */
 const winChance = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp))));
@@ -295,6 +300,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { histor
     lines: [best.line_with_evals, also_good?.line_with_evals].filter((l): l is string => !!l),
     note: null,
     shapes: [[fen, planShapes(a.facts, a.ideas, a.text)]],
+    structure: structureText(position(fen), best.line_with_evals),
   } };
 }
 
@@ -392,9 +398,10 @@ function gameReasons(storage: Store) {
       Then, with the request over, the sheets of the next game moves on b's line (b.ahead) are built, so a step forward
       answers without waiting for the engines: only while the board is still on b's line in the tab in front (it is
       read again: its page rule), and never once another request has started. Fail closed: an error builds nothing.
-    - plan(board, llm, {model, at}, {onStep}): findPlan() for the board's position; with `at` ({fen, path}, an
+    - plan(board, llm, {model, at}, {onStep, onStructure}): findPlan() for the board's position; with `at` ({fen, path}, an
       about-equal verdict's position) the board goes there first. Its plan sheet is the sheets' plan(): the builds
-      ahead are stopped before its searches start, and none starts while it runs. Resolves to {result, b}.
+      ahead are stopped before its searches start, and none starts while it runs. `onStructure` hears the usual plans of the
+      pawn structure right after the fair-play check: something to read while the engines run. Resolves to {result, b}.
     - punish(board, b, move): plays the losing `move` (SAN) from b's position and starts lichess's practice mode for the
       other side, once the board allows it and lichess confirms the user is not in a game. It may run beside a request.
     - stopAhead(): stops the builds ahead (another tab came to the front). */
@@ -452,10 +459,12 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       // only now, with the request over: a build ahead never starts while one runs
       return got && { ...got, ahead: buildAhead(board, got.b).catch(() => {}) };
     },
-    plan: (board: PanelBoard, llm: Llm, { model, at = null }: PlanAsk, { onStep = () => {} }: { onStep?: OnStep } = {}): Promise<PlanGot | null> => one(async () => {
+    plan: (board: PanelBoard, llm: Llm, { model, at = null }: PlanAsk, { onStep = () => {}, onStructure }: PlanHooks = {}): Promise<PlanGot | null> => one(async () => {
       if (at) await board.play(at.fen, at.path, []);
       const b = await board.read();
       await fairPlay(b.user, onStep);
+      const structure = onStructure && structureText(position(b.fen));
+      if (structure) onStructure(structure, b);
       const e = await started(onStep);
       onStep("Finding the engine's plan");
       const { result } = await findPlan(e, b.fen, llm, { model, onStep, history: b.history, sheet: sheets.plan }); // its searches never run beside a build ahead
