@@ -12,7 +12,7 @@
 // --pair DIR has Opus compare each answer in out-dir (A) with the same position's answer in DIR (B) and say which is better;
 // a pairwise pick is steadier than two separate grades. Kept in <name>.pair-<DIR name>.json; picks are always in out-dir/DIR terms.
 // --sample N --month YYYY-MM draws N fresh positions from that month's lichess database into eval-sets/holdout-YYYY-MM.json
-// (gitignored, run it with --set). Never tune on them: a new month per release.
+// (gitignored, run it with --set); --elo MIN-MAX sets both players' lichess rating range (1600-2200). Never tune on them: a new month per release.
 // --print explainer|judge|pair|picker prints that prompt and exits (judge and pair: with the verdict schema, the reference
 // variant with --set), for subagent runs that write <name>.txt and <name>.judge.json without the API.
 // --compare DIR pairs out-dir's judge verdicts with DIR's by position (A = DIR, B = out-dir) and prints the flips with
@@ -39,7 +39,7 @@ import { NODES, aboutEqual, linePlies, llmWith, play, position, san, sanToUci, s
 import type { FactSheet, PlanFacts } from './src/explain.ts';
 import { closingOf } from './src/closing.ts';
 import { answer, planAnswer } from './src/request.ts';
-import { JUDGE, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, checkAnswer, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { JUDGE, MAX_WORDS, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, checkAnswer, systemFor, withConceptsEntry } from './src/prompt.ts';
 
 /** One position of an eval set: quiet-132, a --set FILE, or a --sample holdout (which adds the screen's gap). */
 interface EvalPosition { id: string; fen: string; played: string; better: string; reference_reason?: string; gap?: number }
@@ -128,14 +128,14 @@ const PAIR_WITH_REFERENCE = {
 const str = { type: 'string' } as const, bool = { type: 'boolean' } as const;
 const { values: o, positionals: [out = 'eval-out'] } = parseArgs({
   allowPositionals: true,
-  options: { 'no-llm': bool, model: str, facts: str, set: str, summary: bool, judge: bool, pair: str, sample: str, month: str,
+  options: { 'no-llm': bool, model: str, facts: str, set: str, summary: bool, judge: bool, pair: str, sample: str, month: str, elo: str,
     print: str, masked: bool, compare: str, deep: bool, plan: bool },
 });
 if (o.deep && o['no-llm']) throw new Error('--deep needs the LLM');
 // the judges get the "verified_concepts" legend entry on --deep runs
 const legend = (prompt: string) => (o.deep ? withConceptsEntry(prompt) : prompt);
 if (o.sample) {
-  await sample(Number(o.sample), o.month);
+  await sample(Number(o.sample), o.month, o.elo);
   process.exit(0);
 }
 const set: EvalPosition[] = JSON.parse(readFileSync(o.set ?? fileURLToPath(new URL('eval-sets/quiet-132.json', import.meta.url)), 'utf8'));
@@ -234,7 +234,7 @@ console.log(`\n${answers.length} positions, ${equal.size} about equal (no LLM), 
 const words = explained.map(n => closingOf(readRun(out, n)?.answer ?? '').read.split(/\s+/).filter(Boolean).length)
   .filter(Boolean).sort((x, y) => x - y);
 console.log(`answers quoting moves past the leaf: ${pastCount}`);
-if (words.length) console.log(`median ${words[words.length >> 1]} words, ${words.filter(w => w > 120).length} over 120`);
+if (words.length) console.log(`median ${words[words.length >> 1]} words, ${words.filter(w => w > MAX_WORDS).length} over ${MAX_WORDS}`);
 if (verdicts.length) {
   const count = (f: (v: Verdict) => unknown) => verdicts.filter(f).length;
   console.log(`judged ${verdicts.length}: decisive point yes ${count(v => v.decisive_point === 'yes')}, `
@@ -397,7 +397,7 @@ function pastLeaf({ sheet, answer }: { sheet: string; answer: string }) {
 function problems({ sheet, answer }: Run) {
   if (!answer) return [];
   const s = JSON.parse(sheet), { read, found } = closingOf(answer);
-  return [...found, ...checkAnswer(read, s, { maxWords: s.best ? 200 : 120 })].map(c => c.problem);
+  return [...found, ...checkAnswer(read, s, { maxWords: s.best ? 200 : MAX_WORDS })].map(c => c.problem);
 }
 
 /** Writes <name>.masked.txt: the answer with the better move written "[better move]" and the played one "[played move]",
@@ -421,18 +421,20 @@ ${answer}`);
 }
 
 /** Draws `n` positions from the lichess database for `month` (https://database.lichess.org, streamed: only the start of the
-    file is read). Games: rapid or classical, both players 1600-2200, with lichess's evals; one random position per game,
+    file is read). Games: rapid or classical, both players rated in `elos` on lichess, with lichess's evals; one random position per game,
     from move 10 on (as in the 132 set), where the move played lost 0.5-1.6 pawns by those evals with |eval| <= 2.5 before
     it. Kept when Stockfish 19 at the panel's node count rates its best move 0.3-2 pawns better and the first 3 plies of
     both lines are quiet (no capture, check or promotion). The screen of the 132 set, on games nobody picked. */
-async function sample(n: number, month: string | undefined) {
-  if (!(n > 0) || !/^\d{4}-\d\d$/.test(month ?? '')) throw new Error('usage: --sample N --month YYYY-MM');
+async function sample(n: number, month: string | undefined, elos = '1600-2200') {
+  if (!(n > 0) || !/^\d{4}-\d\d$/.test(month ?? '')) throw new Error('usage: --sample N --month YYYY-MM [--elo MIN-MAX]');
+  const [, min, max] = elos.match(/^(\d+)-(\d+)$/) ?? [];
+  if (!max || +min > +max) throw new Error('--elo takes MIN-MAX, such as 1900-2350');
   const res = await fetch(`https://database.lichess.org/standard/lichess_db_standard_rated_${month}.pgn.zst`);
   if (!res.ok) throw new Error(`lichess database ${month}: HTTP ${res.status}`);
   const candidates: Candidate[] = [], kept: EvalPosition[] = [];
   const parser = new PgnParser(game => {
     const h = game.headers, elo = ['WhiteElo', 'BlackElo'].map(k => Number(h.get(k)));
-    if (!/Rated (Rapid|Classical) game/.test(h.get('Event')!) || elo.some(e => !(e >= 1600 && e <= 2200))) return;
+    if (!/Rated (Rapid|Classical) game/.test(h.get('Event')!) || elo.some(e => !(e >= +min && e <= +max))) return;
     const pos = startingPosition(h).unwrap(), id = h.get('Site')?.split('/').pop(), here: Candidate[] = [];
     let before: number | null = null; // lichess's eval before the move, White's view
     for (const node of game.moves.mainlineNodes()) {

@@ -8,11 +8,11 @@ web
 
 ## Users
 
-A club-level chess improver who studies positions on lichess: their own finished games, studies, and
-book positions. They are not tied to post-game review. They sit at a desktop browser with a lichess
-analysis board open and lichess's engine on. The engine has shown them a better move and they cannot see
-why it is better than the move they had in mind. They know chess vocabulary (pin, outpost, open file) and
-do not need it taught.
+A club-level chess improver, rated about 1600-2100 over the board, who studies positions on lichess: their
+own finished games, studies, and book positions. They are not tied to post-game review. They sit at a
+desktop browser with a lichess analysis board open and lichess's engine on. The engine has shown them a
+better move and they cannot see why it is better than the move they had in mind. They know chess vocabulary
+(pin, outpost, open file) and do not need it taught.
 
 ## Product Purpose
 
@@ -89,6 +89,8 @@ Other product facts:
 - `eval-sets/quiet-132.json`: 132 quiet positions from lichess games. In the October 2026 eval on it,
   Claude Opus 5.5 made about half as many false or unsupported claims as Claude Haiku and found the
   decisive point more often.
+- `eval-sets/club-60.json`: 60 quiet positions from rapid and classical lichess games between players rated 1900-2350
+  there, roughly 1600-2100 over the board.
 - Positional depth on 39 positions from Silman's *How to Reassess Your Chess*: the book's reason given
   in 34 of 78 answers, up from 14, with no clear rise in false claims (README, How it works).
 - Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation with positional depth (on by default), about 3

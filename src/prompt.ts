@@ -25,7 +25,7 @@ export const stepModels = (pick: string): StepModels => {
 
 /** The sheet legend: what each fact sheet field and label means. The judge gets it too, so put new writing rules in
     RULES, where a rule under A/B test cannot bias the judge. */
-export const LEGEND = `You are a chess coach for club players (around 1200-1800 rating).
+export const LEGEND = `You are a chess coach for club players (rated about 1600-2100 over the board).
 You get facts from two engines about one position and two candidate moves:
 - "latest_sf_eval" and "line_with_evals" come from the latest Stockfish. They are the truth about which move is better.
   The player who asks is the side to move: call them "you". In "line_with_evals" every move has its move number ("12." for White,
@@ -132,13 +132,18 @@ const RULES = `
 
 Rules:
 1. Explain why the alternative is better than the played move (or why the played move is fine, if the gap is small).
+   Your reader calculates a few moves ahead and knows the standard ideas and their names: use the names and do not
+   explain them. What this reader misses is the opponent's best answer. So show the critical line: from the move that
+   needs proving, through the opponent's best reply (the first "opp" move in its line), to the move where the reason shows,
+   usually 3 to 6 moves counting both sides. Say what that reply is for, when a label shows it, and why it does not
+   change the verdict. One critical line is enough; add a second only when both moves need one.
 2. If the line wins or loses material or mates, lead with the concrete tactic, using only moves from the given lines.
    If a move is worse because its line ends in a "draw by repetition", that is the main reason: lead with it, before any "prepares".
 3. Only if the SF 15.1 total gap is at least half the latest Stockfish gap, name the 2-3 biggest term differences as what they mean on the board ("your king is safer", "your pieces have more squares").
 4. Otherwise the main reason is in the line (a tactic, a trap, or a plan the classical rules cannot see): point to the moves in the line that decide it. Never invent a reason.
    You may still name up to two terms that favour the better move by at least 0.25 pawns each and match something in the line
    (for example a bishop given up for a knight, or broken king pawns), as part of the reason. Never present them as the main reason.
-5. Never mention moves, squares or pieces that are not supported by the facts. At most 120 words. No headings.
+5. Never mention moves, squares or pieces that are not supported by the facts. At most 150 words. No headings.
    Stop once the decisive point is made: do not narrate the rest of a line, and do not judge trades you were not told about.
    Never call a piece or side active, passive, cramped, boxed in, loose, tied down or pushed back, and never speak of tempo,
    counterplay or initiative, unless a label says so: cut the sentence instead.
@@ -215,7 +220,7 @@ const ADVICE = `
    Good: "When a rook can go to two files, ask which of them will open first."
    Bad: "Before Rd1, look at the g7 pawn." (one position only) Bad: "Always calculate carefully." (fits everything)
    "Here:" speaks to the player and names the piece, square or reply the check would have shown, from the facts only.
-   These lines come after everything else and never replace the opening sentence or the main reason; the 120-word limit
+   These lines come after everything else and never replace the opening sentence or the main reason; the 150-word limit
    does not count the "Next time:" line.`;
 
 /** The legend entry for "verified_concepts", which only a deeper read's sheet has (see concepts.ts). */
@@ -251,10 +256,15 @@ const PAWN_PLAN_END = "better move cleared that pawn's way. See rule 13.";
 // systemFor puts entries after it with replace(), which would drop them without a word if the legend lost it
 if (!LEGEND.includes(PAWN_PLAN_END)) throw new Error('the legend has no pawn plan entry to put the later entries after');
 
+/** The word limit of rule 5: room for the critical line and the opponent's best reply. At 120 words 17 of 40 answers ran
+    over; blind graders preferred this prompt at 150 to the same one at 120 (26 to 9, 5 ties) and to the old prompt
+    (54 to 16, 10 ties; A/B 2026-12-28, positions of eval-sets/club-60.json). */
+export const MAX_WORDS = 150;
+
 /** Rule checks: mechanical tests of one answer against its fact sheet. They catch format slips, not wrong chess.
     Returns [{rule, problem}], empty when the answer passes. A plan (PLAN_SYSTEM) is checked with maxWords 200.
     The closing line is not read here: closingOf() in closing.ts gives the text to check and rule 15's problems. */
-export function checkAnswer(answer: string, sheet: CheckedSheet, { maxWords = 120 }: { maxWords?: number } = {}): RuleProblem[] {
+export function checkAnswer(answer: string, sheet: CheckedSheet, { maxWords = MAX_WORDS }: { maxWords?: number } = {}): RuleProblem[] {
   const facts = JSON.stringify(sheet);
   const found: RuleProblem[] = [];
   const flag = (rule: number, problem: string) => found.push({ rule, problem });
@@ -439,7 +449,7 @@ what the line changes (the same check at "start" and later in the line).`,
 });
 
 /** The plan writer's prompt: the plan sheet's legend (label meanings reused word for word from LEGEND) and the plan rules. */
-export const PLAN_SYSTEM = `You are a chess coach for club players (around 1200-1800 rating).
+export const PLAN_SYSTEM = `You are a chess coach for club players (rated about 1600-2100 over the board).
 The player who asks is the side to move: call them "you". They want a plan for this position. You get facts from engines:
 - "best" holds the latest Stockfish's best move and its main line. "line_with_evals" is the truth about how play goes: every
   move has its move number ("12." for White, "12..." for Black), is tagged "you" or "opp" (opponent) and is followed by the
@@ -470,6 +480,9 @@ Rules:
    last line "**Why:** " and one or two sentences: why the plan works, from the verified ideas and the labels.
    When "also_good" is set, end with a line "**Also good:** " and one sentence: its move (with its move number) and
    what it does, from the labels in its own line only. Never call it better or worse than the plan's first move.
+   Your reader calculates a few moves ahead and knows the standard ideas and their names: use the names and do not
+   explain them. In the step it belongs to, name the opponent's best reply in "best"'s line that does most against the
+   plan, say what it does when a label shows it, and how the line goes on after it.
    An idea with "beyond_line" is the last step: say it comes later, and give its route in squares ("the knight heads
    for c4 and then b6"), never as moves with numbers or piece letters, since the engine line does not play them.
 2. If "plan_kind" is "tactical", step 1 is the forcing part: how the line meets "opponent_threat" when it is set, else
