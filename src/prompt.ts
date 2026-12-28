@@ -224,6 +224,8 @@ const ADVICE = `
    move here, and fit its cue to this position (the kind of piece, trade or pawn move) instead of copying it:
    - the eval collapses in your move's "if_opp_plays_the_threat_at_once": you did not ask what the opponent would play if you passed.
    - "played_move_does" is set: you stopped at a good move and did not look for one that does the same job and one more.
+   - your move guards against something, and the better move lets it happen and stays good: you did not check whether it was
+     a real threat.
    - "prepares" is set: you did not name the reply that spoils the capture, then look for a move that stops that reply.
    - the better move seems to lose something but its line shows it does not: you dropped it without looking one reply further.
    - a "recapture ... fails" in your move's line: you did not check again whether the guard on that piece still works.
