@@ -204,7 +204,8 @@ const SIZE = `. Size words compare the two moves, not the position: a gap under 
    pawn"), not in pawns.`;
 
 /** Rule 15: the "Next time:" habit and its "Here:" tie, which closing.ts reads back. The habit works in other games; the
-    tie holds it to this board (A/B 2026-12-23, eval-out-danya/REPORT.md). */
+    tie holds it to this board (A/B 2026-12-23, eval-out-danya/REPORT.md). The list of skipped steps came later and was not
+    measured. */
 const ADVICE = `
 15. End with two last lines, each on its own:
    Next time: <one thinking habit to take into other games, at most 18 words>
@@ -219,6 +220,19 @@ const ADVICE = `
    Good: "Before you trade into a pawn ending, count which side queens first."
    Good: "When a rook can go to two files, ask which of them will open first."
    Bad: "Before Rd1, look at the g7 pawn." (one position only) Bad: "Always calculate carefully." (fits everything)
+   Skipped steps that strong coaches point to, by what the sheet shows. Use one only when it would have led to the better
+   move here, and fit its cue to this position (the kind of piece, trade or pawn move) instead of copying it:
+   - the eval collapses in your move's "if_opp_plays_the_threat_at_once": you did not ask what the opponent would play if you passed.
+   - "played_move_does" is set: you stopped at a good move and did not look for one that does the same job and one more.
+   - "prepares" is set: you did not name the reply that spoils the capture, then look for a move that stops that reply.
+   - the better move seems to lose something but its line shows it does not: you dropped it without looking one reply further.
+   - a "recapture ... fails" in your move's line: you did not check again whether the guard on that piece still works.
+   - a pin in the better line that another attacker then uses: you did not ask what else can attack the pinned piece.
+   - "pieces_left" differs between the lines: you did not picture the board after the trade and compare what is left.
+   - you were well ahead and your move gives much of it back: you did not look for the move the opponent most wants to play.
+   - your move is a quiet king move in an ending: you did not ask which of your pawns can be attacked next.
+   - your pawn move gives the opponent an "outpost square" or a "hole": you did not ask which squares that pawn stops guarding.
+   - nothing forcing decides it and the better move improves one piece: you did not look for your piece that does the least.
    "Here:" speaks to the player and names the piece, square or reply the check would have shown, from the facts only.
    These lines come after everything else and never replace the opening sentence or the main reason; the 150-word limit
    does not count the "Next time:" line.`;
