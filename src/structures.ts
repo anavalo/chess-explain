@@ -1,5 +1,5 @@
-// The named pawn structures (the isolated queen pawn, the Carlsbad, ...) and the standard plans of both sides in them, for
-// the Plan tab. Pure board code: no engine, no LLM. The plans are general knowledge about the structure, not advice for
+// The named pawn structures (the isolated queen pawn, the Carlsbad, ...) and the standard plans in them, for the Plan tab:
+// written for both sides, shown for the side to move. Pure board code: no engine, no LLM. The plans are general knowledge about the structure, not advice for
 // the one position, so each is shown only while the board still allows it, and marked when the engine's line plays it.
 
 import { SquareSet, opposite, parseSquare, squareFile, squareRank } from './chessops.ts';
@@ -476,9 +476,9 @@ const turned = (text: string, me: Color) => {
   return white ? out : out.replace(/([a-h])([1-8])(?!\d)/g, (_, file, rank) => file + (9 - rank));
 };
 
-/** The structure on the board and both sides' plans, the side to move first, or null when no structure fits or too few
-    pieces are left for its plans (fewer than two a side besides the king). */
-export interface StructurePlans { name: string; sides: { side: Color; plans: { text: string; push: string[] }[] }[] }
+/** The structure on the board and the plans in it for the side to move, or null when no structure fits, that side has no
+    plan left in it, or too few pieces are left for one (fewer than two a side besides the king). */
+export interface StructurePlans { name: string; plans: { text: string; push: string[] }[] }
 export function structurePlans(pos: Position): StructurePlans | null {
   const b = pos.board, pieces = b.occupied.diff(b.pawn).diff(b.king);
   if (pieces.intersect(b.white).size() < 2 || pieces.intersect(b.black).size() < 2) return null;
@@ -499,13 +499,12 @@ export function structurePlans(pos: Position): StructurePlans | null {
       iAttack: attacks(me), theyAttack: attacks(them),
     };
     if (!is(v)) continue;
-    const side = (color: Color, plans: Plan[]) => ({ side: color, plans: plans.flatMap(({ text, push, when }) => {
-      const squares = push ? turned(push, me).split(' ').filter(s => canPush(pos, color, s)) : [];
+    const plans = (pos.turn === me ? mine : theirs).flatMap(({ text, push, when }) => {
+      const squares = push ? turned(push, me).split(' ').filter(s => canPush(pos, pos.turn, s)) : [];
       const here = push && !squares.length || when && !when(v) ? null : fromHere(pos, turned(text, me));
       return here ? [{ text: here, push: squares }] : [];
-    }) });
-    const sides = [side(me, mine), side(them, theirs)];
-    return { name, sides: pos.turn === me ? sides : sides.reverse() };
+    });
+    return plans.length ? { name, plans } : null;
   }
   return null;
 }
@@ -535,17 +534,16 @@ function fromHere({ board }: Position, text: string): string | null {
   return gone ? null : out;
 }
 
-/** The structure's plans as the panel shows them (markdown), or null when no structure fits. With `line`, the engine's
+/** The structure's plans as the panel shows them (markdown), or null when it has none. With `line`, the engine's
     line from this position (line_with_evals), a plan whose pawn move it plays says so, with that move. */
 export function structureText(pos: Position, line = ''): string | null {
   const found = structurePlans(pos);
   if (!found) return null;
   const [plies] = linePlies(line);
-  const played = (side: Color, push: string[]) =>
-    plies.find(p => p.no.endsWith('...') === (side === 'black') && push.includes(p.san.replace(/[+#]$/, '')));
-  const lists = found.sides.filter(s => s.plans.length).map(({ side, plans }) => `**${side === 'white' ? 'White' : 'Black'}**\n${plans.map(({ text, push }) => {
-    const ply = played(side, push);
+  const black = pos.turn === 'black';
+  const list = found.plans.map(({ text, push }) => {
+    const ply = plies.find(p => p.no.endsWith('...') === black && push.includes(p.san.replace(/[+#]$/, '')));
     return `- ${text}${ply ? ` The engine's line plays ${ply.no}${ply.san}.` : ''}`;
-  }).join('\n')}`);
-  return [`### ${found.name}`, 'The usual plans in this pawn structure, which may not fit this exact position:', ...lists].join('\n\n');
+  });
+  return `### ${found.name}\n\n${black ? 'Black' : 'White'}'s usual plans in this pawn structure, which may not fit this exact position:\n\n${list.join('\n')}`;
 }

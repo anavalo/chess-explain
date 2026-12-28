@@ -103,7 +103,7 @@ A named arrangement of both sides' pawns (isolated queen pawn, Carlsbad), recogn
 _Avoid_: formation, pawn feature (a feature is one side's single fact)
 
 **Usual plans**:
-What each side generally aims for in a pawn structure, shown with the plan and taken from a fixed list, without the engines or the model. Only the plans the board still allows are shown.
+What the side to move generally aims for in a pawn structure, shown with the plan and taken from a fixed list, without the engines or the model. Only the plans the board still allows are shown.
 _Avoid_: plan (that is written for the one position), plan idea
 
 ## Panel

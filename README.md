@@ -108,8 +108,8 @@ Sometimes there is no blunder to explain, only a position and the question of wh
    explanation: a `Rule:` line and a `Here:` line under the plan's reason. A tactical plan gets none, and no call.
 
 When the position has a well-known pawn structure (an isolated queen pawn, the Carlsbad, a French pawn chain, 31 in
-all), a box under the plan names it and lists the usual plans of both sides. It is there while the engines still run: it comes from a fixed list and the board alone,
-with no engine and no call to the model. A plan is left out when the board no longer allows it (the pawn is gone or
+all), a box under the plan names it and lists the usual plans of the side to move. It is there while the engines still
+run: it comes from a fixed list and the board alone, with no engine and no call to the model. A plan is left out when the board no longer allows it (the pawn is gone or
 blocked, the piece is traded), and a pawn move that the engine's line plays is marked. These are the ideas that
 go with the structure, not advice for the exact position; that is the plan above them. In 1,519 rapid and classical lichess games
 between players rated 1900-2350 there, about 6 in 10 had such a structure at some point from move 10 to move 30.
@@ -220,7 +220,7 @@ The extension is TypeScript in `src/`, with no framework. `npm run build` bundle
 | `src/concepts.ts`          | The deeper read: the board checks behind each positional idea the proposer suggests, and their wording on the fact sheet. |
 | `src/closing.ts`           | The closing line of an answer or a plan: the rule picker's call, the rule line it makes and where the line goes in the text. |
 | `src/rules.ts`             | The 231 book rules of thumb the rule line is picked from.                  |
-| `src/structures.ts`        | The named pawn structures and the usual plans of both sides in them, for Find plan. |
+| `src/structures.ts`        | The named pawn structures and the usual plans in them, for Find plan. |
 | `src/panel.ts`             | The side panel UI: the settings, the spinners and the rendering of a request's result. |
 | `src/lichess.ts`           | The lichess board: reads the position, plays a line, starts lichess's practice mode, draws arrows and circles. |
 | `src/md.ts`                | The small Markdown renderer and the move links in the answer.              |

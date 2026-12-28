@@ -523,7 +523,7 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   assert.equal(explainShapes(facts, six, 'a2 b3 b2 c3 c2 d3 f2 g3 g2 h3 h2')[0][1].length, 4);
 }
 // the named pawn structures: one position for each (pawns only here, the pieces are added), so none is hidden behind an
-// earlier one. Turned round, a position has the same structure and the same plans, for the other side on the turned squares
+// earlier one, with plans for whichever side is to move. Turned round, it has the same ones for the other side
 {
   const pawns: Record<string, string> = {
     'Hanging pawns': 'p4ppp/1p2p3/8/2PP4/8/P4PPP', 'Isolated queen pawn': 'pp3ppp/4p3/8/3P4/8/PP3PPP',
@@ -548,20 +548,24 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   const swap = (s: string) => s.replace(/[a-z]/gi, c => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
   const turn = (s: string) => s.replace(/([a-h])([1-8])/g, (_, f, r) => f + (9 - r)).replace(/light|dark/g, c => (c === 'light' ? 'dark' : 'light'));
   for (const [name, p] of Object.entries(pawns)) {
-    const board = `r1bqnrk1/${p}/R1BQNRK1`, got = structurePlans(position(`${board} w - - 0 1`));
-    assert.equal(got?.name, name);
-    assert.ok(got!.sides.every(s => s.plans.length), name);
-    const other = structurePlans(position(`${swap(board).split('/').reverse().join('/')} b - - 0 1`))!;
-    assert.deepEqual([other.name, other.sides.map(s => s.side)], [name, ['black', 'white']]);
-    // where both sides fit the description, White's view is taken, so only the name is compared
-    if (!/Symmetrical centre|Exchange French|Italian/.test(name)) assert.deepEqual(other.sides.map(s => s.plans.map(x => turn(x.text))), got!.sides.map(s => s.plans.map(x => x.text)), name);
+    const board = `r1bqnrk1/${p}/R1BQNRK1`, back = swap(board).split('/').reverse().join('/');
+    for (const [side, other] of ['wb', 'bw']) {
+      const got = structurePlans(position(`${board} ${side} - - 0 1`)), round = structurePlans(position(`${back} ${other} - - 0 1`));
+      assert.deepEqual([got?.name, round?.name], [name, name]);
+      // where both sides fit the description, White's view is taken, so only the name is compared
+      if (!/Symmetrical centre|Exchange French|Italian/.test(name)) assert.deepEqual(round!.plans.map(x => turn(x.text)), got!.plans.map(x => x.text), name);
+    }
   }
-  // the text: the side to move first; a pawn's way starts where it stands; the plan the engine's line plays is marked
-  const text = structureText(position('r2qr1k1/pp1nbppp/2p2n2/3p4/3P4/1PNBPN2/P1Q2PPP/R4RK1 w - - 0 12'), '12. you b4 (+0.30) 12... opp Ne4 (+0.30)')!;
-  assert.match(text, /^### Carlsbad structure\n\n[^\n]+\n\n\*\*White\*\*\n- Minority attack: .* The engine's line plays 12\.b4\.\n/);
-  assert.ok(text.indexOf('**White**') < text.indexOf('**Black**') && !/b7-b5/.test(text)); // no enemy pawn on b4 yet
+  // the text: the plans of the side to move alone; a pawn's way starts where it stands; the plan the engine's line plays is marked
+  const carlsbad = 'r2qr1k1/pp1nbppp/2p2n2/3p4/3P4/1PNBPN2/P1Q2PPP/R4RK1', c5 = /Free the position with c6-c5/;
+  const text = structureText(position(`${carlsbad} w - - 0 12`), '12. you b4 (+0.30) 12... opp Ne4 (+0.30)')!;
+  assert.match(text, /^### Carlsbad structure\n\nWhite's usual plans [^\n]+\n\n- Minority attack: .* The engine's line plays 12\.b4\.\n/);
+  assert.doesNotMatch(text, c5);
+  const blacks = structureText(position(`${carlsbad} b - - 0 12`), '12... you c5 (+0.30) 13. opp b4 (+0.30)')!;
+  assert.match(blacks, /\n\nBlack's usual plans [^]*Free the position with c6-c5.* The engine's line plays 12\.\.\.c5\./);
+  assert.doesNotMatch(blacks, /Minority|b7-b5/); // no enemy pawn on b4 yet
   // a plan whose pawn is gone, or cannot get past another pawn, is not given; nor one for a piece that is off the board
-  const plans = (fen: string) => structurePlans(position(fen))!.sides.flatMap(s => s.plans.map(x => x.text)).join('\n');
+  const plans = (fen: string) => structurePlans(position(fen))!.plans.map(x => x.text).join('\n');
   assert.doesNotMatch(plans('r2qr1k1/pp3ppp/2p5/3p4/3P4/4P3/P4PPP/R2Q1RK1 w - - 0 20'), /Minority|knight/);
   assert.doesNotMatch(plans('r2q1rk1/pp2nppp/2n1p3/8/3P4/2p5/PP3PPP/R1BQ1RK1 w - - 0 15'), /light-squared/);
   // no structure, or too few pieces left for its plans
