@@ -25,7 +25,12 @@ export type Feature =
   | { kind: 'pieceImbalance'; mine: string; theirs: string }
   | { kind: 'oppositeBishops' }
   | { kind: 'badBishop'; square: SquareName; color: Color; fixed: SquareName[] }
-  | { kind: 'space'; zone: Zone };
+  | { kind: 'space'; zone: Zone }
+  | { kind: 'opposition' }
+  | { kind: 'kingNearerCentre' }
+  | { kind: 'rookBehindOwn'; file: FileName }
+  | { kind: 'rookBehindEnemy'; file: FileName }
+  | { kind: 'cornerDraw'; corner: SquareName; file: FileName; bishop?: true };
 /** A part of the board for space: the a-c, c-f or f-h files. */
 export type Zone = 'queenside' | 'central' | 'kingside';
 export type FeatureKind = Feature['kind'];
@@ -92,6 +97,13 @@ export const KINDS: { [K in FeatureKind]: Kind<K> } = {
   oppositeBishops: { word: () => 'opposite-coloured bishops', sample: {} },
   space: { word: f => `more ${f.zone} space` }, // self-explaining: no legend entry, so it is one fact, not a plan lead
   badBishop: { word: (f, ctx, you) => `${owner(f.color, you!)} bishop on ${f.square} is bad: ${owner(f.color, you!)} pawns on ${f.fixed.join(', ')} are fixed on its colour` },
+  // endgames
+  opposition: { word: () => 'opposition (the other king must give way)', sample: {} },
+  kingNearerCentre: { word: () => 'king nearer the centre', sample: {} },
+  rookBehindOwn: { word: f => `rook behind its own passed ${f.file}-pawn`, sample: { file: '<file>' } },
+  rookBehindEnemy: { word: f => `rook behind the enemy passed ${f.file}-pawn`, sample: { file: '<file>' } },
+  // shared by both sides; the side with the lone king needs no owner
+  cornerDraw: { word: f => `known draw: the lone king holds the corner ${f.corner} against the ${f.file}-pawn${f.bishop ? ' and the wrong bishop' : ''}`, sample: { corner: '<square>', file: '<file>' } },
 };
 export const word = <K extends FeatureKind>(f: FeatureOf<K>, ctx?: LabelCtx, you?: Color): string => KINDS[f.kind].word(f, ctx, you);
 
@@ -196,8 +208,7 @@ export function pawnWeaknesses(board: Board, color: Color): Feature[] {
     const neighbours = own.intersect(SquareSet.fromFile(Math.max(f - 1, 0)).union(SquareSet.fromFile(Math.min(f + 1, 7)))).diff(file);
     if (own.intersect(file).size() > 1) out.push({ kind: 'doubled', file: name });
     if (neighbours.isEmpty()) {
-      const passed = ![...theirs].some(t => Math.abs(squareFile(t) - f) <= 1 && (color === 'white' ? squareRank(t) > squareRank(p) : squareRank(t) < squareRank(p)));
-      if (!passed) out.push({ kind: 'isolated', file: name });
+      if (!isPassed(board, p, color)) out.push({ kind: 'isolated', file: name });
       continue;
     }
     // behind all its neighbours, and the square in front is blocked or attacked by an enemy pawn
@@ -217,15 +228,77 @@ export function islandChange(x: Board, y: Board, color: Color): FeatureOf<'islan
   return n !== m && pawns(x).size() === pawns(y).size() ? { kind: 'islands', from: n, to: m } : null;
 }
 
-/** `color`'s passed pawns: no enemy pawn ahead of it on its own or a neighbouring file. */
+/** Is the `color` pawn on `p` passed: no enemy pawn ahead of it on its own or a neighbouring file. */
+function isPassed(board: Board, p: Square, color: Color): boolean {
+  const f = squareFile(p), r = squareRank(p);
+  return ![...board.pawn.intersect(board[opposite(color)])].some(t => Math.abs(squareFile(t) - f) <= 1 && (color === 'white' ? squareRank(t) > r : squareRank(t) < r));
+}
+
+/** `color`'s passed pawns (see isPassed). */
 export function passedPawns(board: Board, color: Color): Feature[] {
-  const own = board.pawn.intersect(board[color]), theirs = board.pawn.diff(own), out: Feature[] = [];
-  for (const p of own) {
-    const f = squareFile(p), r = squareRank(p);
-    if (![...theirs].some(t => Math.abs(squareFile(t) - f) <= 1 && (color === 'white' ? squareRank(t) > r : squareRank(t) < r)))
-      out.push({ kind: 'passed', file: FILE_NAMES[f] });
+  return uniq([...board.pawn.intersect(board[color])].filter(p => isPassed(board, p, color)).map(p => ({ kind: 'passed', file: FILE_NAMES[squareFile(p)] })));
+}
+
+// ---- endgames ----
+
+/** An endgame, for the labels that are only sound in one: no queens, and at most two pieces a side besides king and pawns. */
+function isEndgame(board: Board): boolean {
+  const pieces = board.occupied.diff(board.pawn).diff(board.king);
+  return board.queen.isEmpty() && pieces.intersect(board.white).size() <= 2 && pieces.intersect(board.black).size() <= 2;
+}
+
+/** Does `color` have the opposition: a pawn ending, the kings face each other on a file or rank with one empty square
+    between them, and the other side is to move and can only step aside with its king. With a pawn move or a capture in
+    hand it need not give way, and in check it is the check that moves it: no label then.
+    ponytail: the direct opposition only; the distant and diagonal ones turn into it, or not, by calculation. */
+export function hasOpposition(pos: Position, color: Color): boolean {
+  const b = pos.board, us = b.kingOf(color), them = b.kingOf(opposite(color));
+  if (pos.turn === color || pos.isCheck() || us === undefined || them === undefined || b.pawn.isEmpty() || !b.occupied.diff(b.pawn).diff(b.king).isEmpty()) return false;
+  const df = Math.abs(squareFile(us) - squareFile(them)), dr = Math.abs(squareRank(us) - squareRank(them));
+  if (!(df === 0 && dr === 2 || df === 2 && dr === 0) || b.occupied.has((us + them) / 2)) return false;
+  const moves = [...pos.allDests()].filter(([, to]) => to.nonEmpty());
+  return moves.length === 1 && moves[0][0] === them && !moves[0][1].intersects(b.occupied);
+}
+
+/** Is `color`'s king at least two king steps nearer the centre (d4, e4, d5, e5) than the enemy's, in an endgame where the
+    centre is the place to be: with a pawn on the d- or e-file, or pawns on both wings. With every pawn on one wing the
+    king belongs there instead. */
+export function kingNearerCentre(board: Board, color: Color): boolean {
+  const us = board.kingOf(color), them = board.kingOf(opposite(color));
+  if (us === undefined || them === undefined || !isEndgame(board)) return false;
+  const on = (fs: number[]) => board.pawn.intersects(files(fs));
+  if (!on([3, 4]) && !(on([0, 1, 2]) && on([5, 6, 7]))) return false;
+  const steps = (sq: Square) => Math.max(...[squareFile(sq), squareRank(sq)].map(i => Math.max(3 - i, i - 4, 0)));
+  return steps(them) - steps(us) >= 2;
+}
+
+/** The passed pawns the `color` rook on `sq` stands behind (Tarrasch's rule), its own or the enemy's, in an endgame:
+    on the pawn's file, on the side it came from, with nothing in between. */
+export function rookBehind(board: Board, sq: Square, color: Color): Feature[] {
+  if (!isEndgame(board)) return [];
+  const seen = attacks({ role: 'rook', color }, sq, board.occupied).intersect(SquareSet.fromFile(squareFile(sq))).intersect(board.pawn);
+  return [...seen].filter(p => {
+    const whose = board.getColor(p)!;
+    return (whose === 'white' ? sq < p : sq > p) && isPassed(board, p, whose);
+  }).map(p => ({ kind: board.getColor(p) === color ? 'rookBehindOwn' : 'rookBehindEnemy', file: FILE_NAMES[squareFile(p)] }));
+}
+
+/** The draw every rook-pawn ending turns on: a lone king on the promotion corner or next to it, against a king with
+    pawns on that rook file only and no other piece but bishops that do not cover the corner. The lone king always gets
+    back to the corner or is stalemated, whoever is to move. Null when the king is further off: whether it gets there in
+    time takes calculation. */
+export function cornerDraw(board: Board): FeatureOf<'cornerDraw'> | null {
+  for (const color of ['white', 'black'] as const) {
+    const lone = board.kingOf(opposite(color)), pawns = board.pawn.intersect(board[color]), bishops = board.bishop.intersect(board[color]);
+    if (lone === undefined || board[opposite(color)].size() !== 1 || pawns.isEmpty() || board[color].size() !== 1 + pawns.size() + bishops.size()) continue;
+    const f = squareFile(pawns.first()!);
+    if (f !== 0 && f !== 7 || !pawns.diff(SquareSet.fromFile(f)).isEmpty()) continue;
+    const corner = f + (color === 'white' ? 56 : 0);
+    if (bishops.intersects(sameColour(corner))) continue;
+    if (lone === corner || attacks({ role: 'king', color }, corner, SquareSet.empty()).has(lone))
+      return { kind: 'cornerDraw', corner: makeSquare(corner), file: FILE_NAMES[f], ...bishops.nonEmpty() && { bishop: true } };
   }
-  return uniq(out);
+  return null;
 }
 
 /** Holes in the pawn shield of `color`'s castled king (on its back rank, or within its first `ranks` ranks, not on the
@@ -297,9 +370,12 @@ export function features(pos: Position, you: Color = pos.turn): FeatureSets {
     for (const sq of b[color].intersect(b.rook)) {
       const file = rookFile(b, sq, color);
       if (file) out.push(file);
+      out.push(...rookBehind(b, sq, color));
     }
     for (const detect of STRUCTURE) out.push(...detect(b, color));
     if (kingInCentre(pos, color)) out.push({ kind: 'kingInCentre' });
+    if (hasOpposition(pos, color)) out.push({ kind: 'opposition' });
+    if (kingNearerCentre(b, color)) out.push({ kind: 'kingNearerCentre' });
     return uniq(out);
   };
   // pieces one side has more of than the other: "your bishop for opp's knight", "opp's extra rook"
@@ -366,8 +442,8 @@ export function leafDiff(leafA: Position | null, leafP: Position | null, you: Co
   };
 }
 
-/** Features of the position at the end of a line, shared by both sides: opposite-coloured bishops and bad bishops
-    (at least two own centre pawns on the bishop's colour, each blocked by an enemy pawn). */
+/** Features of the position at the end of a line, shared by both sides: opposite-coloured bishops, bad bishops
+    (at least two own centre pawns on the bishop's colour, each blocked by an enemy pawn) and the known corner draw. */
 function endNoteFeatures(pos: Position): Feature[] {
   const b = pos.board, out: Feature[] = [];
   const w = b.bishop.intersect(b.white), k = b.bishop.intersect(b.black);
@@ -378,6 +454,8 @@ function endNoteFeatures(pos: Position): Feature[] {
       .filter(p => b.pawn.intersect(b[opposite(color)]).has(ahead(color, p)));
     if (fixed.length >= 2) out.push({ kind: 'badBishop', square: makeSquare(sq), color, fixed: fixed.map(makeSquare) });
   }
+  const draw = cornerDraw(b);
+  if (draw) out.push(draw);
   return out;
 }
 

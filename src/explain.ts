@@ -12,8 +12,8 @@ import {
   parseSan, parseUci, ray, squareFile, squareRank,
 } from './chessops.ts';
 import {
-  endNotes, hasBishopPair, imbalances, isOutpost, islandChange, key, leafDiff, orNull, outpostSquares, owner, passedPawns,
-  pawnWeaknesses, rookFile, shieldHoles, word,
+  endNotes, hasBishopPair, hasOpposition, imbalances, isOutpost, islandChange, key, leafDiff, orNull, outpostSquares, owner, passedPawns,
+  pawnWeaknesses, rookBehind, rookFile, shieldHoles, word,
 } from './features.ts';
 import type { Color, NormalMove, Position, Role, Square, SquareName } from './chessops.ts';
 import type { Imbalances, LeafDiff, Owner } from './features.ts';
@@ -542,6 +542,12 @@ export function moveLabels(b: Position, next: Position, uci: string, you: Color)
       .intersects(next.board.pawn.intersect(next.board[them]))
       || squareRank(next.board.kingOf(them)!) === (b.turn === 'white' ? 7 : 0)))
     labels.push('rook on 7th rank');
+  if (role === 'rook') {
+    const before = new Set(rookBehind(b.board, mv.from, b.turn).map(key));
+    labels.push(...rookBehind(next.board, mv.to, b.turn).filter(f => !before.has(key(f))).map(f => word(f)));
+  }
+  // the mover has the opposition only once the other side is to move, so it is always new
+  if (hasOpposition(next, b.turn)) labels.push(`${owner(b.turn, you)} ${word({ kind: 'opposition' })}`);
   if (hasBishopPair(b.board, them) && !hasBishopPair(next.board, them)) labels.push(`${owner(them, you)} ${word({ kind: 'bishopPair' }, 'move')}`);
   if (role === 'pawn' || victim === 'pawn' || isEnPassant(b, mv)) {
     for (const { square, color, change } of bishopReach(b, next, uci))
