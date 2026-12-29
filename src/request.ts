@@ -12,6 +12,8 @@ import { MODEL, stepModels } from './prompt.ts';
 import { structureText } from './structures.ts';
 import { winChance, writeAnswer, writePlan } from './writer.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine, TopLines } from './explain.ts';
+import { engineQuestions } from './questions.ts';
+import type { Questions } from './questions.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
@@ -27,7 +29,7 @@ export interface ReasonEntry extends Reason { path: string }
 export type ExplainerSheet = DeepSheet & { recent_reasons?: Reason[] };
 
 /** answer()'s options. */
-export interface AnswerOptions { model?: string; depth?: boolean; recent?: Reason[] | null; onStep?: OnStep; onText?: OnText }
+export interface AnswerOptions { model?: string; depth?: boolean; recent?: Reason[] | null; onStep?: OnStep; onText?: OnText; questions?: Questions }
 /** What answer() returns. */
 export interface Answer {
   text: string;
@@ -37,7 +39,7 @@ export interface Answer {
   shapes?: BoardShapes;
 }
 /** planAnswer()'s options. */
-export interface PlanOptions { model?: string; onStep?: OnStep }
+export interface PlanOptions { model?: string; onStep?: OnStep; questions?: Questions }
 /** What planAnswer() returns. */
 export interface PlanAnswer {
   text: string;
@@ -72,7 +74,7 @@ export type Explained = Answer & { result: TaskResult };
 export type Planned = PlanAnswer & { result: TaskResult };
 
 /** A saved answer's request: its key (see savedAnswers). */
-export interface SavedRequest extends MoveRequest { depth?: boolean; model: string }
+export interface SavedRequest extends MoveRequest { depth?: boolean; ask?: boolean; model: string }
 /** A saved answer: [key, result]. */
 export type SavedAnswer = [key: string, result: TaskResult];
 /** What the storage holds for this module. */
@@ -90,15 +92,15 @@ export interface PanelSetup {
   activeBoard: () => Promise<PanelBoard | null>;
 }
 /** An Explain request to ask again: the position, the move and the settings it was first asked with. */
-export interface Again { b: BoardPosition; move: string; depth?: boolean; model: string }
+export interface Again { b: BoardPosition; move: string; depth?: boolean; ask?: boolean; model: string }
 /** panelRequests' explain() options. */
-export interface ExplainAsk { move?: string; depth?: boolean; model?: string; again?: Again | null }
+export interface ExplainAsk { move?: string; depth?: boolean; ask?: boolean; model?: string; again?: Again | null }
 /** panelRequests' explain() callbacks. */
 export interface ExplainHooks { onStep?: OnStep; onSheet?: (rows: ResultRow[], lines: string[], b: BoardPosition) => void; onText?: OnText }
 /** What panelRequests' explain() resolves to (null when another request runs). */
 export interface ExplainGot { result: TaskResult; saved: boolean; b: BoardPosition; again: Again | null; ahead: Promise<void> }
 /** panelRequests' plan() options. */
-export interface PlanAsk { model?: string; at?: { fen: string; path: string } | null }
+export interface PlanAsk { model?: string; ask?: boolean; at?: { fen: string; path: string } | null }
 /** panelRequests' plan() callbacks: `onStructure` hears the position's structure text (see structureText), when it has one. */
 export interface PlanHooks { onStep?: OnStep; onStructure?: (text: string, b: BoardPosition) => void }
 /** What panelRequests' plan() resolves to (null when another request runs). */
@@ -198,7 +200,7 @@ export function sheetCache() {
     ideas model picks a rule line beside the writer. Returns {text, facts, concepts, read, shapes}: facts as the explainer saw them;
     concepts, the verified concepts (null when none held); read, whether the proposer's reply held a claim list, and
     shapes, explainShapes() for the text (both undefined when no deeper read ran). */
-export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, { model = MODEL, depth = false, recent = null, onStep = () => {}, onText }: AnswerOptions = {}): Promise<Answer> {
+export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, { model = MODEL, depth = false, recent = null, onStep = () => {}, onText, questions }: AnswerOptions = {}): Promise<Answer> {
   if (aboutEqual(facts)) {
     return { facts, concepts: null, text: `**${facts.played.move}** is about as good as **${facts.alternative.move}**: `
       + 'the engine sees no real difference between them. Either move is fine.' };
@@ -212,7 +214,7 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
   const sheet = facts; // the picker's, like the proposer's: no recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
   onStep('Asking the model');
-  const text = await closed(hear => writeAnswer(facts, llm, writer, hear), sheet, llm, ideas, onText);
+  const text = await closed(hear => writeAnswer(facts, llm, writer, hear, questions), sheet, llm, ideas, onText);
   return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
 }
 
@@ -245,11 +247,11 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
   .concat(prepares ? [prepares.line_if_played_at_once, prepares.follow_up_fails].filter(Boolean).join('\n') : undefined).filter((l): l is string => !!l);
 
 /** The writer's extra lines (see TopLines) as linkMoves reads a line, each from the request's position: '12. you Nf3 12... opp d5'. */
-const topAsLines = (fen: string, top?: TopLines): string[] => {
+const topAsLines = (fen: string, top?: TopLines, seen: string[][] = []): string[] => {
   const pos = position(fen), first = pos.fullmoves * 2 + (pos.turn === 'white' ? 0 : 1);
   const sans = (l: string) => l.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
   return [...(top?.best_lines ?? []).map(l => sans(l.line)), ...(top?.replies_to_compared_move ?? []).map(l => [top!.compared_move!, ...sans(l.line)]),
-    ...(top?.trades?.other_trades ?? []).map(l => sans(l.line))]
+    ...(top?.trades?.other_trades ?? []).map(l => sans(l.line)), ...seen]
     .map(line => line.map((m, i) => `${(first + i) >> 1}.${(first + i) % 2 ? '..' : ''} ${i % 2 ? 'opp' : 'you'} ${m}`).join(' '));
 };
 
@@ -264,6 +266,7 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
   const lines = [...explainLines(sheet), ...topAsLines(req.fen, 'top' in sheet ? sheet.top : undefined)];
   onSheet(explainRows(sheet, req.move), lines);
   const a = await answer(sheet, llm, opts);
+  lines.push(...topAsLines(req.fen, undefined, opts.questions?.seen));
   return { ...a, result: {
     head: null,
     rows: explainRows(a.facts, req.move),
@@ -283,7 +286,7 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
     lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closed() in
     closing.ts): beside the writer, the ideas model picks a rule line for a positional plan. Returns {text, facts,
     ideas}. The eval starts here from a saved sheet. */
-export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, onStep = () => {} }: PlanOptions = {}): Promise<PlanAnswer> {
+export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, onStep = () => {}, questions }: PlanOptions = {}): Promise<PlanAnswer> {
   onStep('Looking for plan ideas');
   // the planner plans the best line only; the writer gets the about-as-good move for one sentence
   const { also_good = null, ...rest } = sheet;
@@ -293,7 +296,7 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
   if (!read) throw new Error('Could not read the plan ideas in the reply.');
   const facts = { ...planned, also_good };
   onStep('Asking the model');
-  return { text: await closed(() => writePlan(facts, llm, by.writer), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
+  return { text: await closed(() => writePlan(facts, llm, by.writer, questions), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are
@@ -306,7 +309,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { histor
     head: { label: `Plan for ${side_to_move}`, pill: plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
     rows: [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
     text: a.text,
-    lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top)].filter((l): l is string => !!l),
+    lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top, opts.questions?.seen)].filter((l): l is string => !!l),
     note: null,
     shapes: [[fen, planShapes(a.facts, a.ideas, a.text)]],
     structure: structureText(position(fen), best.line_with_evals),
@@ -326,8 +329,8 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { histor
       logged: it must not lose the answer just paid for. */
 function savedAnswers(storage: Store, version: string) {
   const all = async () => (await storage.get('answers')).answers ?? [];
-  const keys = ({ fen, move, best, history, depth, model }: SavedRequest) => {
-    const head = `${keyOf(fen, move, history)} | `, tail = ` | ${depth ? 'depth' : ''} | ${model} | ${version}`;
+  const keys = ({ fen, move, best, history, depth, ask, model }: SavedRequest) => {
+    const head = `${keyOf(fen, move, history)} | `, tail = ` | ${depth ? 'depth' : ''}${ask ? '+ask' : ''} | ${model} | ${version}`;
     return { head, tail, key: head + (best ?? '') + tail };
   };
   return {
@@ -430,6 +433,9 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
     try { return await job(); } finally { busy = false; }
   };
   const fairPlay = (user: string | undefined, onStep: OnStep) => (onStep('Checking you are not in a game'), checkNotPlaying(user));
+  // the writer's questions use the engines well after the request's own check: lichess is asked again before each round of them
+  const questions = (e: Engines, b: BoardPosition, onStep: OnStep) => engineQuestions(e, b.fen, { history: b.history,
+    before: async () => { await checkNotPlaying(b.user); await sheets.stop(); }, onAsk: q => onStep(`Asking Stockfish: ${q}`) });
   const started = (onStep: OnStep) => (onStep('Starting Stockfish'), engines());
   const buildAhead = async (board: PanelBoard, b: BoardPosition) => {
     const now = await activeBoard();
@@ -449,7 +455,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       await checkNotPlaying(user);
       await board.punish(b.fen, b.path, sanToUci(b.fen, [move])[0]);
     },
-    async explain(board: PanelBoard, llm: Llm, { move, depth, model = MODEL, again = null }: ExplainAsk, { onStep = () => {}, onSheet, onText }: ExplainHooks = {}): Promise<ExplainGot | null> {
+    async explain(board: PanelBoard, llm: Llm, { move, depth, ask, model = MODEL, again = null }: ExplainAsk, { onStep = () => {}, onSheet, onText }: ExplainHooks = {}): Promise<ExplainGot | null> {
       const got = await one(async () => {
         // the board is read either way, so its page rule and the logged-in user are the current ones
         const now = await board.read();
@@ -457,9 +463,9 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
         // named, since a missing one is no key at all once chrome has passed it on, and this position's is no move there
         const at = !move && !now.next && now.last ? { ...now, ...now.last, best: now.last.best } : now;
         // move! : checked on the next line
-        const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: at, move: (move || at.next)!, depth, model };
+        const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: at, move: (move || at.next)!, depth, ...ask && { ask }, model };
         if (!asked.move) throw new Error('No move to explain here. Play one on the board, or type one to compare with.');
-        const { b } = asked, req = { fen: b.fen, move: asked.move, best: b.best, history: b.history, depth: asked.depth, model: asked.model };
+        const { b } = asked, req = { fen: b.fen, move: asked.move, best: b.best, history: b.history, depth: asked.depth, ask: asked.ask, model: asked.model };
         await fairPlay(b.user, onStep);
         const saved = !again && await answers.find(req);
         if (saved) return { result: { ...saved, note: [saved.note, 'Saved answer.'].filter(Boolean).join(' ') }, saved: true, b, again: asked };
@@ -467,7 +473,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
         const e = await started(onStep);
         onStep(`Analysing ${asked.move}`);
         const a = await explainMove(e, req, llm, { depth: asked.depth, model: asked.model,
-          recent, sheet: sheets.get, onStep, onText, onSheet: onSheet && ((rows, lines) => onSheet(rows, lines, b)) });
+          questions: asked.ask ? questions(e, b, onStep) : undefined, recent, sheet: sheets.get, onStep, onText, onSheet: onSheet && ((rows, lines) => onSheet(rows, lines, b)) });
         await answers.save(req, a);
         await reasons.keep(b.game, b.path, asked.move, a).catch(console.error);
         return { result: a.result, saved: false, b, again: null };
@@ -475,7 +481,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       // only now, with the request over: a build ahead never starts while one runs
       return got && { ...got, ahead: buildAhead(board, got.b).catch(() => {}) };
     },
-    plan: (board: PanelBoard, llm: Llm, { model, at = null }: PlanAsk, { onStep = () => {}, onStructure }: PlanHooks = {}): Promise<PlanGot | null> => one(async () => {
+    plan: (board: PanelBoard, llm: Llm, { model, ask, at = null }: PlanAsk, { onStep = () => {}, onStructure }: PlanHooks = {}): Promise<PlanGot | null> => one(async () => {
       if (at) await board.play(at.fen, at.path, []);
       const b = await board.read();
       await fairPlay(b.user, onStep);
@@ -483,7 +489,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       if (structure) onStructure(structure, b);
       const e = await started(onStep);
       onStep("Finding the engine's plan");
-      const { result } = await findPlan(e, b.fen, llm, { model, onStep, history: b.history, sheet: sheets.plan }); // its searches never run beside a build ahead
+      const { result } = await findPlan(e, b.fen, llm, { model, onStep, history: b.history, sheet: sheets.plan, questions: ask ? questions(e, b, onStep) : undefined }); // its searches never run beside a build ahead
       return { result, b };
     }),
   };

@@ -3,12 +3,13 @@
 // ends with board checks behind its claims: a check that fails, or a variation that cannot be played, sends the text back once.
 import { DECLINED, linePlies, play, position, sanToUci, standing } from './explain.ts';
 import { claimsIn, verify } from './concepts.ts';
-import { CHECKS_MARK, PLAN_SYSTEM, REPAIR, systemFor } from './prompt.ts';
+import { ASK, CHECKS_MARK, PLAN_SYSTEM, REPAIR, systemFor } from './prompt.ts';
 import { parseSan } from './chessops.ts';
 import type { Position } from './chessops.ts';
 import type { Claim, DeepSheet, PlanSheet } from './concepts.ts';
 import type { Llm, OnText, PlanFacts, SheetLine, TopLines } from './explain.ts';
 import type { ExplainerSheet } from './request.ts';
+import type { Questions } from './questions.ts';
 
 /** Lichess's win chance in percent for the side a sheet's `cp` is for (mate scores count as its 1000 cp cap). */
 export const winChance = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp))));
@@ -76,22 +77,23 @@ type Lined = { [k in 'played' | 'alternative' | 'best' | 'also_good']?: { line_w
 
 /** The writer's text for `sent`, checked: one `llm(system, sent, model, onText)` call, and a second one when a program finds
     a fault, whose text is taken as it comes but for sentences with a variation that still cannot be played: those are cut.
-    `sheet` is what the checks' position names point into. '' for a reply cut off, as ask() gives it. */
-async function checked(system: string, sent: object, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
+    `sheet` is what the checks' position names point into. '' for a reply cut off, as ask() gives it. With `questions` the
+    first call may ask the engine before it writes, and the lines it was shown count as known. */
+async function checked(system: string, sent: object, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText, questions?: Questions): Promise<string> {
   const l = sheet as Lined, top = sheet.top;
   const sans = (line: string) => line.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
-  const known = [...[l.played, l.alternative, l.best, l.also_good].flatMap(x => (x ? [linePlies(x.line_with_evals)[0].map(p => p.san)] : [])),
+  const known = () => [...[l.played, l.alternative, l.best, l.also_good].flatMap(x => (x ? [linePlies(x.line_with_evals)[0].map(p => p.san)] : [])),
     ...(top?.best_lines ?? []).map(t => sans(t.line)), ...(top?.replies_to_compared_move ?? []).map(t => [top!.compared_move!, ...sans(t.line)]),
-    ...(top?.trades?.other_trades ?? []).map(t => sans(t.line))];
+    ...(top?.trades?.other_trades ?? []).map(t => sans(t.line)), ...questions?.seen ?? []];
   const read = (reply: string) => {
     const cut = reply.indexOf(CHECKS_MARK), text = (cut < 0 ? reply : reply.slice(0, cut)).trim();
-    const claims = cut < 0 ? [] : claimsIn<Claim & { says?: string }>(reply.slice(cut)) ?? [], bad = badLines(text, sheet.fen, known);
+    const claims = cut < 0 ? [] : claimsIn<Claim & { says?: string }>(reply.slice(cut)) ?? [], bad = badLines(text, sheet.fen, known());
     return { text, bad, problems: [
       ...bad.map(b => `the variation "${b.run}": ${b.why}`),
       ...verify(sheet, claims).filter(c => !c.verified).map(c => `"${c.says ?? ''}": ${c.checks.filter(k => !k.ok)
         .map(k => `${k.op} ${JSON.stringify(k.args ?? {})} at ${k.pos} is ${k.error ?? k.value}, not ${JSON.stringify(k.expect)}`).join('; ') || 'no check given'}`)] };
   };
-  const reply = await llm(system, sent, model, onText && (t => onText(beforeChecks(t))));
+  const reply = await llm(questions ? system + ASK : system, sent, model, onText && (t => onText(beforeChecks(t))), questions);
   if (!reply || reply === DECLINED) return reply;
   const first = read(reply);
   if (!first.problems.length) return first.text;
@@ -113,7 +115,7 @@ const board = (s: Pick<PlanFacts, 'fen' | 'side_to_move' | 'position_before_move
 });
 
 /** The Explain writer's text for a fact sheet (with the deeper read's concepts and the reasons for earlier moves, when it has them). */
-export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
+export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onText?: OnText, questions?: Questions): Promise<string> {
   const { played, alternative, top, recent_reasons } = sheet, compared = top?.compared_move ?? played.move;
   const best = sanToUci(sheet.fen, [compared])[0] === sanToUci(sheet.fen, [alternative.move])[0];
   const line = ({ move, latest_sf_eval, line_with_evals }: SheetLine) => ({ move, latest_sf_eval, line_with_evals });
@@ -128,15 +130,15 @@ export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onTe
     trades: top?.trades ?? null,
     verified_concepts: sheet.verified_concepts ?? null,
     ...recent_reasons && { recent_reasons },
-  }, sheet, llm, model, onText);
+  }, sheet, llm, model, onText, questions);
 }
 
 /** The Find plan writer's text for a plan sheet with the planner's ideas. */
-export function writePlan(sheet: PlanSheet, llm: Llm, model: string): Promise<string> {
+export function writePlan(sheet: PlanSheet, llm: Llm, model: string, questions?: Questions): Promise<string> {
   const { best, also_good, plan_kind, top, verified_plan_ideas } = sheet, e = best.latest_sf_eval;
   const { move, latest_sf_eval, line_with_evals } = best;
   return checked(PLAN_SYSTEM, {
     ...board(sheet), standing: standing(e.startsWith('mates') ? 10_000 : e.startsWith('gets') ? -10_000 : Number(e) * 100), plan_kind,
     best: { move, latest_sf_eval, line_with_evals }, also_good, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
-  }, sheet, llm, model);
+  }, sheet, llm, model, undefined, questions);
 }

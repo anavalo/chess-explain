@@ -15,6 +15,7 @@ import {
   endNotes, hasBishopPair, hasOpposition, imbalances, isOutpost, islandChange, key, leafDiff, orNull, outpostSquares, owner, passedPawns,
   pawnWeaknesses, rookBehind, rookFile, shieldHoles, word,
 } from './features.ts';
+import { askWithTool } from './agent.ts';
 import type { Color, NormalMove, Position, Role, Square, SquareName } from './chessops.ts';
 import type { Imbalances, LeafDiff, Owner } from './features.ts';
 
@@ -59,7 +60,17 @@ export type Side = 'White' | 'Black';
 /** The callback ask() streams to: the reply's text so far. */
 export type OnText = (text: string) => void;
 /** One LLM call: `system`, then `facts` as the user message (JSON). Returns the reply's text. */
-export type Llm = (system: string, facts: object, model: string, onText?: OnText) => Promise<string>;
+export type Llm = (system: string, facts: object, model: string, onText?: OnText, tool?: LlmTool) => Promise<string>;
+/** A tool the model may call before it replies: `run` answers one call. After `maxRounds` replies with calls the model has to write. */
+export interface LlmTool {
+  name: string;
+  description: string;
+  input_schema: object;
+  maxRounds: number;
+  run: (input: unknown) => Promise<string>;
+  /** Set once a call was refused for good (the fair-play check): it ends the whole request. */
+  refused?: Error;
+}
 
 /** The threat the opponent would play if the side to move passed. */
 export interface ThreatFacts { move: string; eval_if_you_could_pass_and_opp_played_it: string }
@@ -172,7 +183,8 @@ const LEAF_PLIES = 6; // SF 15 terms are measured within this many plies of each
 // centipawns the opponent must gain with a free move before the position's threat is reported. A free move is worth
 // a tempo (up to ~0.5) anyway; above that it is a plan, such as a g4-g5 pawn storm.
 const QUIET_THREAT = 50;
-const TOP_NODES = 1_000_000, TOP_LINES = 3, TOP_PLIES = 8; // the writer's extra lines (see topLines)
+export const TOP_NODES = 1_000_000, TOP_LINES = 3;
+const TOP_PLIES = 8; // the writer's extra lines (see topLines)
 
 // SF 15 game phase (src/material.cpp): non-pawn material between these limits maps to 0..128
 const MIDGAME_LIMIT = 15258, ENDGAME_LIMIT = 3915;
@@ -301,7 +313,7 @@ function toRepetition(pos: Position, pv: string[]): string[] {
   return last ? [...pv, last] : pv;
 }
 /** The board for `fen` (see position), with the trail of `history` when that leads there; one that does not is left out. */
-function positionAfter(fen: string, history?: History | null): Position {
+export function positionAfter(fen: string, history?: History | null): Position {
   const pos = position(fen);
   if (!history) return pos;
   try {
@@ -430,7 +442,7 @@ export async function sf15Terms(sf15: UciLink, pos: Position, color: Color): Pro
 }
 
 /** Material balance in pawns (1/3/3/5/9) from `color`'s side. */
-function material(pos: Position, color: Color): number {
+export function material(pos: Position, color: Color): number {
   let total = 0;
   for (const [, p] of pos.board) if (p.role !== 'king') total += VALUE[p.role] * (p.color === color ? 1 : -1);
   return total;
@@ -933,23 +945,28 @@ export function standing(cp: number): string {
 /** The engine's best three lines in `pos` and, for a compared move (UCI), its best three replies: one search each, on
     `sf` and `sf2` at the same time, with the engines' memory cleared first, so they do not depend on what ran before. */
 async function topLines({ sf, sf2 }: Pick<Engines, 'sf' | 'sf2'>, pos: Position, compared: string | null, nodes: number): Promise<TopLines> {
-  const you = pos.turn;
-  const lines = async (e: UciLink, from: Position) => {
-    await e.until(['ucinewgame', 'isready'], l => l === 'readyok');
-    return (await search(e, from, nodes, { multipv: TOP_LINES })).map(({ score, pv }): TopLine => {
-      let b = from;
-      const out = pv.slice(0, TOP_PLIES).map((m, i) => {
-        const text = `${i === 0 || b.turn === 'white' ? moveNo(b) : ''}${san(b, m)}`;
-        b = play(b, m);
-        return text;
-      });
-      const mine = pov(score, from, you);
-      return { line: out.join(' '), eval: scoreStr(mine), standing: standing(cpOf(mine)) };
-    });
-  };
+  const lines = async (e: UciLink, from: Position) => (await bestLines(e, from, pos.turn, nodes)).map(({ sans: _, ...line }): TopLine => line);
   const next = compared ? play(pos, compared) : null;
   const [best_lines, replies] = await Promise.all([lines(sf, pos), next && !next.isEnd() ? lines(sf2, next) : null]);
   return { best_lines, ...compared && { compared_move: san(pos, compared) }, ...replies && { replies_to_compared_move: replies } };
+}
+
+/** The engine's best `count` lines in `from`, evals from `you`'s side, each with its moves (SAN) apart too. The engine's memory is
+    cleared first. */
+export async function bestLines(e: UciLink, from: Position, you: Color, nodes: number, count = TOP_LINES): Promise<(TopLine & { sans: string[] })[]> {
+  await e.until(['ucinewgame', 'isready'], l => l === 'readyok');
+  return (await search(e, from, nodes, { multipv: count })).map(({ score, pv }) => {
+    let b = from;
+    const sans: string[] = [];
+    const out = pv.slice(0, TOP_PLIES).map((m, i) => {
+      const s = san(b, m), text = `${i === 0 || b.turn === 'white' ? moveNo(b) : ''}${s}`;
+      sans.push(s);
+      b = play(b, m);
+      return text;
+    });
+    const mine = pov(score, from, you);
+    return { line: out.join(' '), eval: scoreStr(mine), standing: standing(cpOf(mine)), sans };
+  });
 }
 
 const TRADE_PLIES = 12, TRADE_NODES = 500_000, CLOSE = 100; // how far into the two main lines a trade counts; the search per position for one on offer; centipawns
@@ -1123,8 +1140,8 @@ export const isOpenRouter = (apiKey: string) => apiKey.startsWith('sk-or-');
     family, so the list needs no care when a new one comes out, but an older one may answer too. Gemini Helium was on the
     list until 2026-12-27: in the first real plans it picked the rule line, thought for 7,600 tokens or more each time,
     and once spent all of max_tokens on it, with no reply. How well Auto writes from our fact sheets was not measured. */
-const AUTO = 'openrouter/auto';
-const AUTO_ROUTER = { id: 'auto-router', cost_tier: 'high', allowed_models: ['~anthropic/claude-opus-latest', '~openai/gpt-sol-latest'] };
+export const AUTO = 'openrouter/auto';
+export const AUTO_ROUTER = { id: 'auto-router', cost_tier: 'high', allowed_models: ['~anthropic/claude-opus-latest', '~openai/gpt-sol-latest'] };
 
 /** One Messages API call, to Anthropic or, with an OpenRouter key, to OpenRouter's copy of that API: `system`, the fact
     sheet as the user message. Returns the reply's text, or '' for a reply cut off at max_tokens: half an answer is
@@ -1203,7 +1220,8 @@ async function streamed(stream: ReadableStream<Uint8Array>, onText: OnText, api:
 }
 
 /** The `llm(system, facts, model, onText)` that request.ts's answer(), planAnswer() and tasks take: ask() with the user's key. */
-export const llmWith = (apiKey: string): Llm => (system, facts, model, onText) => ask(system, facts, apiKey, model, onText);
+export const llmWith = (apiKey: string): Llm => (system, facts, model, onText, tool) =>
+  tool ? askWithTool(system, facts, apiKey, model, tool, onText) : ask(system, facts, apiKey, model, onText);
 
 // ---- the fact sheet ----
 

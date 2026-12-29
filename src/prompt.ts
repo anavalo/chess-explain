@@ -499,6 +499,23 @@ ${positions(PLANNER)}
 ${CHECK_LINES}
 - route {from, to} -> how many moves the piece on \`from\` needs to reach \`to\` with every other piece standing still, or "more than 4"`;
 
+/** Added to a writer's prompt when it may ask the engine first (see questions.ts). */
+export const ASK = `
+
+Before you write you can put questions to the engine with the tool "ask_engine": it plays the moves you name from the
+position the player sees and gives the three best lines there. The facts already hold the engine's best lines, so ask what
+they leave open:
+- What this player will wonder when reading your answer: the natural move or capture the lines pass over, the opponent's
+  most obvious reply, "why not simply ...?".
+- What happens when the plan is carried out, or when nobody stops it: play it on, or use "pass" for one side.
+- Whether something you want to say is true: that a capture loses, that a trade helps, that a threat is real.
+Ask in one reply everything that can be asked at once, then follow up only where an answer surprised you. Two to five
+questions are usual; you have at most 8, in at most 3 replies. Do not ask again what the facts answer.
+Then write. The answers count as engine lines, with the "standing" words they give, but not a line after a "pass": that is
+play the opponent would not allow, so tell it as an idea. Spend your second line of moves, if you use one, on the
+answer this player would most want. The word limit stays the same: a question whose answer changes nothing is left
+out. Never mention that you asked, or the tool. In the checks, name only the positions listed above.`;
+
 /** Added to a writer's prompt when a check found something wrong. */
 export const REPAIR = `
 
