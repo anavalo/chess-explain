@@ -1,4 +1,4 @@
-// The deeper read, run before the answer when the panel's positional depth switch is on: the picked model proposes
+// The deeper read, run before the answer in the panel, and with --deep on the command line: the picked model proposes
 // concepts for a fact sheet, each backed by board checks; verify() runs the checks and drops a claim unless every one
 // holds; render() turns the survivors into the sheet field "verified_concepts" (checks in words, sides as your/opp's).
 import { SquareSet, attacks, between, makeFen, opposite, parseSquare, makeSquare, squareFile, squareRank } from './chessops.ts';

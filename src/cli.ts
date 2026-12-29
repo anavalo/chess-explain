@@ -1,6 +1,6 @@
 // The command line: explains a move or finds a plan without the extension. Node only: the engines are child processes.
 //   node src/cli.ts FEN MOVE [--vs MOVE] [--nodes N] [--no-llm] [--model ID] [--deep]
-// --deep runs the deeper read before the answer, as the panel's positional depth switch does.
+// --deep runs the deeper read before the answer, as the panel always does.
 //   node src/cli.ts FEN --plan [--no-llm] [--model ID]
 // --plan finds a plan for the side to move instead, as the panel's Find plan button does (--no-llm: the plan sheet only).
 

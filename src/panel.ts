@@ -72,15 +72,13 @@ document.getElementById('key-remove')!.onclick = async () => {
 showKeyStatus();
 settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name === 'model'
   && chrome.storage.local.set({ [e.target.closest('.router') ? 'routerModel' : 'model']: e.target.value });
-// positional depth: before the answer, the picked model proposes positional ideas, the board checks them, and the
-// answer is written with the ideas that held. One more call; on unless turned off, remembered like the model.
-const deep = document.querySelector<HTMLInputElement>('#deep')!;
-chrome.storage.local.get<{ deep?: boolean }>('deep').then(({ deep: on }) => (deep.checked = on !== false));
-// the test switch: the writer may ask the engine questions before it writes; off unless turned on, remembered too
-const probe = document.querySelector<HTMLInputElement>('#probe')!;
-chrome.storage.local.get<{ probe?: boolean }>('probe').then(({ probe: on }) => (probe.checked = !!on));
-probe.onchange = () => chrome.storage.local.set({ probe: probe.checked });
-deep.onchange = () => chrome.storage.local.set({ deep: deep.checked });
+// Ask Stockfish: the writer may put questions to the engine before it writes (see questions.ts). Off unless turned on,
+// remembered like the model. One setting, with a switch in each view.
+let ask = false;
+const switches = [...document.querySelectorAll<HTMLInputElement>('input[name="ask"]')];
+const setAsk = (on: boolean) => { ask = on; for (const s of switches) s.checked = on; };
+chrome.storage.local.get<{ ask?: boolean }>('ask').then(({ ask: on }) => setAsk(!!on));
+for (const s of switches) s.onchange = () => { setAsk(s.checked); chrome.storage.local.set({ ask }); };
 // One request at a time: while one runs, every button that starts one is off, a saved answer's Ask again too. Only
 // aria-disabled (run() ignores the click): a disabled button would lose the keyboard focus.
 let busy = false;
@@ -275,7 +273,7 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   let got: ExplainGot | null;
   try {
     // Ask again repeats its request, but a key saved since may be from a company that does not offer its model
-    got = await requests.explain(board, llm, { move: typed.trim(), depth: deep.checked, ask: probe.checked, model: model(), again: again && { ...again, model: offered().some(p => p.value === again.model) ? again.model : model() } },
+    got = await requests.explain(board, llm, { move: typed.trim(), depth: true, ask, model: model(), again: again && { ...again, model: offered().some(p => p.value === again.model) ? again.model : model() } },
       { onStep: s.step, onSheet, onText });
   } finally {
     s.done();
@@ -309,7 +307,7 @@ async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
   const s = staged();
   let got: PlanGot | null;
   try {
-    got = await requests.plan(board, llm, { model: model(), ask: probe.checked, at }, { onStep: s.step, onStructure: (text, b) => answerText(text, [], b, 'card structure') });
+    got = await requests.plan(board, llm, { model: model(), ask, at }, { onStep: s.step, onStructure: (text, b) => answerText(text, [], b, 'card structure') });
   } finally {
     s.done();
   }

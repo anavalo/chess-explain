@@ -1,6 +1,6 @@
 # chess-explain privacy policy
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 chess-explain is a browser extension that explains chess moves on lichess.org. It has no server of its
 own, collects no analytics, and its developer receives no data from it.
@@ -35,6 +35,9 @@ click goes to Anthropic or OpenRouter.
   request (the extension asks for one made by Anthropic or OpenAI), and the model that makes that
   choice, which another company may run, reads the request too. OpenRouter's
   [privacy policy](https://openrouter.ai/privacy) and those of the companies that run these models apply.
+
+With **Ask Stockfish** on, the model also asks for moves to be tried. Stockfish's lines for them go to the same company, and
+your username is checked with lichess again before each round of questions.
 
 Stockfish runs inside the extension; no analysis is sent anywhere else.
 
