@@ -458,7 +458,11 @@ ${writerFacts(`- "verdict_on_it", "standing_before" and "standing_after_it": how
 - "better" is the better move and "played" the other one, each with its line. When "verdict_on_it" is "the best move", the
   compared move is "better", and "played" is only the next best. "replies_to_compared_move": the opponent's three best answers to it.
 - "played_move_does", "prepares" (a capture or check the better move gets ready, and why it fails at once), "after_each_line"
-  (what differs once each line has calmed down) and "verified_concepts" (positional ideas checked on the board), when not null.`)}
+  (what differs once each line has calmed down) and "verified_concepts" (positional ideas checked on the board), when not null.
+- "trades" (when not null): the even trades of pieces in each main line and what is left after them; "other_trades" are
+  trades those lines avoid or that a side could start at once, each with who stands better then. When the moves differ in a
+  trade, or a natural one is on offer, say in one sentence whether you want it and why on this board: whose piece does more,
+  what it guarded, which pawn is freed or left weak, which king is safer, or what ending is left.`)}
 
 What a good answer holds, in the order that suits the position:
 - First the verdict, plainly: how good the compared move is, and what it does to your position.

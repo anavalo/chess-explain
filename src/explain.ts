@@ -93,7 +93,9 @@ export interface Prepares {
 /** One engine line in plain move notation, with its eval from the player's side and what that means in words (see standing). */
 export interface TopLine { line: string; eval: string; standing: string }
 /** The engine's best lines, for the writer (see topLines): the position's, and the opponent's replies to the compared move. */
-export interface TopLines { best_lines: TopLine[]; compared_move?: string; replies_to_compared_move?: TopLine[] }
+export interface TopLines { best_lines: TopLine[]; compared_move?: string; replies_to_compared_move?: TopLine[]; trades?: TradeFacts | null }
+/** Which pieces come off in the lines (see tradeFacts). */
+export interface TradeFacts { in_played_line: string | null; in_better_line: string | null; other_trades: (TopLine & { trade: string })[] | null }
 /** The sheet when the two moves are about equal: only their scores. */
 export interface AboutEqualSheet {
   /** type only: keeps a full sheet from passing for a short one, so aboutEqual() can narrow */
@@ -950,6 +952,78 @@ async function topLines({ sf, sf2 }: Pick<Engines, 'sf' | 'sf2'>, pos: Position,
   return { best_lines, ...compared && { compared_move: san(pos, compared) }, ...replies && { replies_to_compared_move: replies } };
 }
 
+const TRADE_PLIES = 12, TRADE_NODES = 500_000, CLOSE = 100; // how far into the two main lines a trade counts; the search per position for one on offer; centipawns
+const SHORT: Partial<Record<Role, string>> = { queen: 'Q', rook: 'R', bishop: 'B', knight: 'N' };
+
+/** The even trades of pieces in a line, as text, from `you`'s side: "queens (31.Qxc4 Rxc4), leaving you: R R B, opp: R R B".
+    Two pieces of the same worth lost one by each side are a trade, wherever they fall. `plies` counts to the last one. Null when none. */
+export function tradesIn(pos: Position, pv: string[], you: Color): { text: string; plies: number } | null {
+  const lost: Record<Color, { role: Role; at: string; ply: number }[]> = { white: [], black: [] }, out: string[] = [];
+  let b = pos, end = pos, plies = 0;
+  for (const [i, uci] of pv.entries()) {
+    const mv = normalMove(uci), taken = b.board.get(mv.to), at = `${moveNo(b)}${san(b, uci)}`, by = b.turn;
+    b = play(b, uci);
+    if (!taken || taken.color === by || taken.role === 'pawn') continue;
+    const j = lost[by].findIndex(l => VALUE[l.role] === VALUE[taken.role]);
+    if (j < 0) { lost[taken.color].push({ role: taken.role, at, ply: i }); continue; }
+    const [first] = lost[by].splice(j, 1);
+    const [mine, theirs] = by === you ? [first.role, taken.role] : [taken.role, first.role];
+    out.push(`${mine === theirs ? `${mine}s` : `your ${mine} for the opponent's ${theirs}`} (${first.at} ${first.ply === i - 1 && by === 'black' ? at.replace(/^\d+\.+/, '') : at})`);
+    [end, plies] = [b, i + 1];
+  }
+  return out.length ? { text: `${out.join(', ')}, leaving ${piecesLeft(end, you)}`, plies } : null;
+}
+
+/** The pieces on the board, and the name of the ending they make when it has one. */
+function piecesLeft(pos: Position, you: Color): string {
+  const of = (c: Color) => (['queen', 'rook', 'bishop', 'knight'] as const).flatMap(r => Array(pos.board[c].intersect(pos.board[r]).size()).fill(SHORT[r]!)).join(' ');
+  const [mine, theirs] = [of(you), of(opposite(you))], all = new Set(`${mine} ${theirs}`.trim().split(' '));
+  if (!mine && !theirs) return 'a pawn ending';
+  const kind = all.size === 1 && mine && theirs ? ({ Q: ' (a queen ending)', R: ' (a rook ending)', B: '', N: ' (a knight ending)' })[[...all][0]] ?? '' : '';
+  return `you: ${mine || 'no pieces'}, opp: ${theirs || 'no pieces'}${kind}`;
+}
+
+/** Which pieces come off in the two main lines, and the trades they pass by: those in the writer's other lines, and those a
+    side could start at once (now, or in reply to either move), each with who stands better after it. Null when there is no trade anywhere. */
+export async function tradeFacts(sf: UciLink, pos: Position, played: string[], better: string[], top: TopLines, nodes: number): Promise<TradeFacts | null> {
+  const you = pos.turn, main = [played, better].map(pv => tradesIn(pos, pv.slice(0, TRADE_PLIES), you));
+  const other: (TopLine & { trade: string })[] = [], seen = new Set<string>();
+  const add = (before: string[], pv: string[], eval_: string, words: string) => {
+    const all = [...before, ...pv], t = tradesIn(pos, all, you);
+    const what = t?.text.split(', leaving')[0];
+    if (!t || !what || [...seen, ...main.map(m => m?.text ?? '')].some(x => x.includes(what))) return;
+    seen.add(t.text);
+    let b = pos;
+    const line = all.slice(0, Math.max(t.plies, 4)).map((m, i) => { const x = `${!i || b.turn === 'white' ? moveNo(b) : ''}${san(b, m)}`; b = play(b, m); return x; }).join(' ');
+    other.push({ trade: t.text, line, eval: eval_, standing: words });
+  };
+  // a capture of a defended piece by one of the same worth, other than the move the main line has there
+  const spots = [[], [played[0]], [better[0]]].map(before => ({ before, at: before.reduce(play, pos) }));
+  for (const { before, at } of spots) {
+    if (at.isEnd()) continue;
+    const next = before.length ? [played, better].filter(l => l[0] === before[0]).map(l => l[1]) : [played[0], better[0]];
+    const back = before.length && pos.board.get(normalMove(before[0]).to) ? normalMove(before[0]).to : null; // taking back is no new offer
+    const offers = [...at.allDests()].flatMap(([from, tos]) => [...tos].filter(to => {
+      const a = at.board.get(from)!, v = at.board.get(to);
+      return v && to !== back && v.color !== a.color && a.role !== 'pawn' && a.role !== 'king' && VALUE[a.role] === VALUE[v.role] && !attackers(at, v.color, to).isEmpty();
+    }).map(to => makeUci({ from, to }))).filter(m => !next.includes(m));
+    if (!offers.length) continue;
+    const found = await search(sf, at, nodes, { moves: offers, multipv: Math.min(2, offers.length) });
+    for (const { score, pv } of found) {
+      if (!pv.length || cpOf(score) < cpOf(found[0].score) - CLOSE) continue;
+      const mine = pov(score, at, you);
+      if (tradesIn(at, pv.slice(0, 4), you)) add(before, pv.slice(0, 4), scoreStr(mine), standing(cpOf(mine)));
+    }
+  }
+  const sans = (l: string) => l.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/), fen = fenOf(pos);
+  // a line much worse for the side that chooses it shows a mistake, not a trade to weigh
+  const near = (ls: TopLine[]) => ls.filter(l => !/mate/.test(l.eval + ls[0].eval) && Math.abs(Number(l.eval) - Number(ls[0].eval)) * 100 <= CLOSE);
+  for (const l of near(top.best_lines)) add([], sanToUci(fen, sans(l.line)), l.eval, l.standing);
+  for (const l of near(top.replies_to_compared_move ?? [])) add([], sanToUci(fen, [top.compared_move!, ...sans(l.line)]), l.eval, l.standing);
+  const [p, b] = main.map(m => m?.text ?? null);
+  return p || b || other.length ? { in_played_line: p, in_better_line: b, other_trades: other.length ? other.slice(0, 3) : null } : null;
+}
+
 /** `pos` is the board for `fen`. `played` and `vs` are UCI moves; `vs` null means the engine's best other move, and then the higher-scored of the
     two is the sheet's alternative (see factSheet): the build never picks a worse better move itself.
     One move's line runs on `sf` and the other's on `sf2` at the same time. Each engine always gets the
@@ -1004,6 +1078,8 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position
   const a = lines.alternative!.sf15_terms, p = lines.played!.sf15_terms;
   const diff = Object.keys(a).filter(k => k in p && k !== 'Total').map((k): [string, number] => [k, round2(a[k] - p[k])]);
   const hasTerms = Object.keys(a).length && Object.keys(p).length;
+  const top = await topLines({ sf, sf2 }, pos, compared!, Math.min(nodes, TOP_NODES));
+  const trades = await tradeFacts(sf, pos, rp.pv, ra.pv, top, Math.min(nodes, TRADE_NODES));
   const leafOf = (l: SheetLine) => (l.explained_fen ? position(l.explained_fen) : null);
   return {
     fen,
@@ -1025,7 +1101,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position
     sf15_term_diff_alternative_minus_played: Object.fromEntries(diff.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))),
     sf15_term_diff_by_side: bySide(diff, sides[other], sides[played]),
     sf15_total_gap: hasTerms ? round2((a.Total ?? 0) - (p.Total ?? 0)) : null,
-    top: await topLines({ sf, sf2 }, pos, compared!, Math.min(nodes, TOP_NODES)),
+    top: { ...top, trades },
   };
 }
 

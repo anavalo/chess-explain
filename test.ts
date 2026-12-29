@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, linePlies, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, standing, trapped, moveDoes, settledAtOnce, onlyPutOff,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, linePlies, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, standing, trapped, moveDoes, settledAtOnce, onlyPutOff, tradesIn,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
 import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
@@ -1715,6 +1715,21 @@ for (const by of ['material', 'mate', null] as const) {
 }
 delete (globalThis as { fetch?: unknown }).fetch; // nothing past here may call out
 
+// even trades in a line, from either side: a pair of the same worth, one lost by each, wherever the two captures fall; what
+// is left is counted after the last one
+{
+  const at = pos('3r2k1/5ppp/4b3/8/8/5N2/5PPP/3R2K1 w - - 0 1'), rooks = ['d1d8'];
+  assert.equal(tradesIn(at, rooks, 'white'), null); // a rook taken and nothing back is no trade
+  const qs = pos('3q2k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 30');
+  assert.equal(tradesIn(qs, ['h2h3', 'h7h6'], 'white'), null);
+  const line = pos('3r2k1/3q1ppp/8/8/8/8/3Q1PPP/3R2K1 w - - 0 30');
+  assert.deepEqual(tradesIn(line, ['d2d7', 'd8d7', 'd1d7'], 'white'), { text: 'queens (30.Qxd7 Rxd7), leaving you: R, opp: R (a rook ending)', plies: 2 });
+  const ending = pos('3r2k1/4kppp/8/8/8/8/5PPP/3R2K1 w - - 0 30'.replace('3r2k1', '3r4'));
+  assert.deepEqual(tradesIn(ending, ['d1d8', 'e7d8', 'g1f1'], 'black'), { text: 'rooks (30.Rxd8 Kxd8), leaving a pawn ending', plies: 2 });
+  const minor = pos('6k1/3p1ppp/2n5/1B6/8/8/5PPP/6K1 b - - 0 30');
+  assert.deepEqual(tradesIn(minor, ['g8f8', 'b5c6', 'd7c6'], 'black'), { text: "your knight for the opponent's bishop (31.Bxc6 dxc6), leaving a pawn ending", plies: 3 });
+}
+
 const RECORDED = new URL('test-engines.json', import.meta.url);
 const record = process.argv.includes('--record');
 
@@ -1855,6 +1870,12 @@ try {
   // lines before any LLM call
   assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-fable-5-2', 'streams'], [PICKER, 'claude-fable-5-2']]);
   assert.deepEqual(sheetSeen, [[0, r.result.rows, r.result.lines]]);
+  // the writer gets the trades; a trade on offer that neither main line takes has its own line, and a move link can play it
+  const { trades } = facts.top!, offer = trades!.other_trades![0];
+  assert.deepEqual([trades!.in_played_line, trades!.in_better_line], ['queens (23.Qxb6 Nxb6), leaving you: R R B B, opp: R R B N', null]);
+  assert.deepEqual([offer.trade, offer.standing], ['bishops (21.Bxd5 exd5), leaving you: Q R R B, opp: Q R R N', 'about equal']);
+  assert.deepEqual((sheets.at(-2) as { trades?: unknown }).trades, trades);
+  assert.match(linkMoves('21.Bxd5 exd5', r.result.lines), /data-line="Bxd5 exd5"/);
   assert.deepEqual(steps, ['Looking for positional ideas', 'Asking the model']);
   // a pick of two models: the first proposes and picks the rule line, the second writes; with depth off the proposer is not called
   const split: string[][] = [], by = async (system: string, f: object, model: string) => (split.push([system, model]), system === PROPOSER ? proposer! : '(stub)');

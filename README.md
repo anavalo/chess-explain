@@ -68,6 +68,8 @@ sophisticated.
    it has to wait.
    It also collects the three best moves of the position and the three best replies to the move you ask about, so
    the answer can say what else was playable and what your opponent does next.
+   And it lists the even trades of pieces: which ones each line makes, what is left after them, and who stands better
+   after the trades those lines avoid, so the answer can say whether you want the trade.
 3. **Stockfish 15's classical evaluation terms** (mobility, king safety, pawn structure, ...) are
    compared a few moves into each line, to find the positional ideas and the rule of thumb below. Modern Stockfish
    evaluates with a neural network, which is brilliant and completely unable to explain itself, so the
