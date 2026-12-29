@@ -47,7 +47,7 @@ After a losing move you can punish it yourself: you get the other side, and look
 lichess's own engine before you read the explanation.
 
 No mistake to explain, only a position? The Plan tab finds a plan for the side to move: who stands better,
-which move to play and why, and what both sides want next. The first move and the squares the plan aims at are
+which move to play and why, and what your side aims for after it. The first move and the squares the plan aims at are
 drawn on the board. In a well-known pawn structure, such as the isolated queen pawn, you also see that side's
 usual plans.
 
