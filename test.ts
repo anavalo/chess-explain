@@ -1743,7 +1743,7 @@ try {
   const page = readFileSync('site/index.html', 'utf8');
   type Ply = { san: string; from: string; to: string; fen: string };
   const games: Record<string, { lines: Record<string, Ply[]> }> = JSON.parse(page.match(/<script type="application\/json" id="games">(.*?)<\/script>/)![1]);
-  const played: Record<string, Ply[]> = Object.assign({}, ...['explain', 'plan'].map(g => games[g].lines));
+  const played: Record<string, Ply[]> = Object.assign({}, ...['explain', 'plan', 'punish'].map(g => games[g].lines));
   for (const [{ fen }, ...plies] of Object.values(played)) {
     const pos = position(fen);
     sanToUci(fen, plies.map(p => p.san)).forEach((uci, i) => {
@@ -1755,7 +1755,7 @@ try {
   const links = [...page.matchAll(/data-m="(\w+) (\d+)">([^<]+)</g)];
   assert.ok(links.length > 10);
   for (const [, line, i, text] of links) assert.equal(text.replace(/^\d+\.+/, ''), played[line][+i].san);
-  assert.equal(games.punish.lines.bad[0].fen, played.bad[1].fen);
+  assert.match(games.punish.lines.mate.at(-1)!.san, /#$/); // the diagram's caption promises mate in three
   engines.save?.(); // a full run only: a failed one would leave out the searches after the failure
   console.log('ok');
 } finally {
