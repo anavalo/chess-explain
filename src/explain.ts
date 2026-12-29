@@ -1145,7 +1145,7 @@ export const AUTO_ROUTER = { id: 'auto-router', cost_tier: 'high', allowed_model
 
 /** One Messages API call, to Anthropic or, with an OpenRouter key, to OpenRouter's copy of that API: `system`, the fact
     sheet as the user message. Returns the reply's text, or '' for a reply cut off at max_tokens: half an answer is
-    none (see closed() in closing.ts). With `onText`, the reply is streamed and `onText(text so far)` hears each piece as
+    none (see whole() in closing.ts). With `onText`, the reply is streamed and `onText(text so far)` hears each piece as
     it is written. */
 export async function ask(system: string, facts: object, apiKey: string, model: string, onText?: OnText): Promise<string> {
   const router = isOpenRouter(apiKey), api = router ? 'OpenRouter' : 'Anthropic';

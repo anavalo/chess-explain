@@ -71,7 +71,7 @@ sophisticated.
    And it lists the even trades of pieces: which ones each line makes, what is left after them, and who stands better
    after the trades those lines avoid, so the answer can say whether you want the trade.
 3. **Stockfish 15's classical evaluation terms** (mobility, king safety, pawn structure, ...) are
-   compared a few moves into each line, to find the positional ideas and the rule of thumb below. Modern Stockfish
+   compared a few moves into each line, to find the positional ideas. Modern Stockfish
    evaluates with a neural network, which is brilliant and completely unable to explain itself, so the
    old hand-written terms are brought back to do the explaining. They are rescaled to match Stockfish
    15.1's values.
@@ -109,14 +109,8 @@ move on the lichess board, puts the other side at the bottom and starts lichess'
 that punishes the move and play on against lichess's engine, which grades your moves. The explanation, its arrows and
 lichess's move list stay hidden until you ask for them. "Back to position" ends it. It costs no LLM call. It is not offered in a study, where the moves would be saved.
 
-An explanation may end with a rule of thumb from the chess books, when one fits what differs between the two
-moves: a `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A
-separate call picks at most one rule from a fixed list of 231 and backs it with the same kind of board checks;
-the extension drops the rule when a check does not hold. When no rule fits, as with a tactic, the answer ends
-with a "Next time:" line: a thinking habit to take into other games (what to notice, then what to check), and a
-`Here:` line with what it would have shown on this board. The call does not run when material or mate settles the comparison within about two moves.
-On 39 positions from Silman's *How to Reassess Your Chess*, this took Opus from giving the book's reason in
-14 of 78 answers to 34, with no clear rise in false claims.
+An explanation ends with a "Next time:" line, written by the model: a thinking habit to take into other games (what to
+notice, then what to check), and a `Here:` line with what it would have shown on this board.
 
 ## Find plan
 
@@ -133,8 +127,10 @@ Sometimes there is no blunder to explain, only a position and the question of wh
 3. The writing model says who stands better, which move to play and why, and what both sides want next. It gets the
    ideas that passed and the engine's three best moves, and its text is checked like an explanation. When no idea passes,
    it goes by the engine's moves alone.
-4. A positional plan may end with a rule of thumb from the chess books, picked and checked as for an
-   explanation: a `Rule:` line and a `Here:` line under the plan's reason. A tactical plan gets none, and no call.
+4. A positional plan may end with a rule of thumb from the chess books, when one fits what the engine's line does: a
+   `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A separate call
+   picks at most one rule from a fixed list of 237 and backs it with board checks; the extension drops the rule when a
+   check does not hold. A tactical plan gets none, and no call.
 
 When the position has a well-known pawn structure (an isolated queen pawn, the Carlsbad, a French pawn chain, 31 in
 all), a box under the plan names it and lists the usual plans of the side to move. It is there while the engines still
@@ -206,13 +202,12 @@ cents. A text that fails a check is written once more, which was needed for 1 of
 to a call. So an explanation costs about 5 to 10 cents.
 With **Ask Stockfish** on, the writer makes about four questions and one more reply per answer. By estimate that adds about 2 cents before thinking, so 4 to 6 cents
 in all; it also adds several seconds of Stockfish. The cost was not measured.
-The call that picks the rule line comes on top: it sends the list of rules, about 6,000 tokens, and the fact
-sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before thinking, and less
-while the prompt is still cached; it was not measured. A comparison settled within about
-two moves has no such call.
+A positional plan has one more call, which picks its rule of thumb: it sends the list of rules, about 6,000 tokens, and
+the plan's fact sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before
+thinking, and less while the prompt is still cached; it was not measured.
 
 The default setting splits the work: Fable 5.2 makes the ideas call (the positional ideas, or the plan
-ideas) and picks the rule line, Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
+ideas) and picks a plan's rule line, Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
 million output tokens) and takes longer, and only those two calls pay that. At the token counts above the
 ideas call then costs about 3 cents instead of 1.5, before thinking; the cost per explanation was not
 measured. With Opus 5.5 as the writer, on 126 positions from three chess books, this setting gave the book's reason more
@@ -228,7 +223,7 @@ Fable and Opus that your OpenRouter settings allow; OpenRouter charges Anthropic
 credit (by card 5.5%, at least $0.80, in December 2026). With **Auto**, OpenRouter picks the model for each call. It is
 asked to pick from the Claude Opus and GPT Sol families, and may pick an older version of one. What an answer then
 costs, and how good it is, was not measured. OpenRouter sets aside the price of the longest possible reply before each
-call, so on a small balance it can refuse one: the answer then comes without its rule of thumb, or not at all.
+call, so on a small balance it can refuse one: the answer or plan then does not come, or a plan comes without its rule of thumb.
 
 The system prompts are cached for 5 minutes where they are long enough for that, so a second explanation within 5 minutes costs a little less. Asking about the same move
 again (the same position, the same two moves compared, the same Ask Stockfish setting, model and extension version) shows the
@@ -250,8 +245,8 @@ The extension is TypeScript in `src/`, with no UI framework. The model's questio
 | `src/questions.ts`         | The writer's questions to Stockfish: the tool it may call, its limits and the fair-play check before each round. |
 | `src/agent.ts`             | A model call with that tool, for either company's key, on Vercel's AI SDK. |
 | `src/concepts.ts`          | The deeper read: the board checks behind each positional idea the proposer suggests, and their wording on the fact sheet. |
-| `src/closing.ts`           | The closing line of an answer or a plan: the rule picker's call, the rule line it makes and where the line goes in the text. |
-| `src/rules.ts`             | The 231 book rules of thumb the rule line is picked from.                  |
+| `src/closing.ts`           | The closing line: for a plan, the rule picker's call, the rule line it makes and where it goes in the text.   |
+| `src/rules.ts`             | The 237 book rules of thumb a plan's rule line is picked from.             |
 | `src/structures.ts`        | The named pawn structures and the usual plans in them, for Find plan. |
 | `src/panel.ts`             | The side panel UI: the settings, the spinners and the rendering of a request's result. |
 | `src/lichess.ts`           | The lichess board: reads the position, plays a line, starts lichess's practice mode, draws arrows and circles. |
@@ -326,12 +321,12 @@ plain "about as good" verdict, no LLM call, and is left out of the checks and th
 many answers go over 180 words.
 
 ```sh
-node eval.ts --print explainer|judge|pair|picker|planner|plan|plan-picker [--model ID] [--set FILE] [--deep]
+node eval.ts --print explainer|judge|pair|planner|plan|plan-picker [--model ID] [--set FILE] [--deep]
 ```
 
 prints that prompt exactly and exits: the explainer prompt for `--model` (default: Opus 5.6 writes), a judge prompt with the
-JSON schema its verdict must match, the rule picker's prompt (`picker` for an explanation, `plan-picker` for a plan),
-or the planner's and the plan writer's. Use it to run the explainer and judge as Claude Code subagents instead of through
+JSON schema its verdict must match, or
+the planner's, the plan writer's and the plan's rule picker's. Use it to run the explainer and judge as Claude Code subagents instead of through
 the API.
 
 ```sh

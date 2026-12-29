@@ -13,7 +13,7 @@
 // a pairwise pick is steadier than two separate grades. Kept in <name>.pair-<DIR name>.json; picks are always in out-dir/DIR terms.
 // --sample N --month YYYY-MM draws N fresh positions from that month's lichess database into eval-sets/holdout-YYYY-MM.json
 // (gitignored, run it with --set); --elo MIN-MAX sets both players' lichess rating range (1600-2200). Never tune on them: a new month per release.
-// --print explainer|judge|pair|picker prints that prompt and exits (judge and pair: with the verdict schema, the reference
+// --print explainer|judge|pair prints that prompt and exits (judge and pair: with the verdict schema, the reference
 // variant with --set), for subagent runs that write <name>.txt and <name>.judge.json without the API.
 // --compare DIR pairs out-dir's judge verdicts with DIR's by position (A = DIR, B = out-dir) and prints the flips with
 // their noise, overall and by the SF 15 gate; run it on two samples of the same arm first to see the noise floor.
@@ -39,7 +39,7 @@ import { NODES, aboutEqual, linePlies, llmWith, play, position, san, sanToUci, s
 import type { FactSheet, PlanFacts } from './src/explain.ts';
 import { closingOf } from './src/closing.ts';
 import { answer, planAnswer } from './src/request.ts';
-import { JUDGE, MAX_WORDS, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, checkAnswer, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { JUDGE, MAX_WORDS, PAIR, PLANNER, PLAN_PICKER, PLAN_SYSTEM, checkAnswer, systemFor, withConceptsEntry } from './src/prompt.ts';
 
 /** One position of an eval set: quiet-132, a --set FILE, or a --sample holdout (which adds the screen's gap). */
 interface EvalPosition { id: string; fen: string; played: string; better: string; reference_reason?: string; gap?: number }
@@ -151,10 +151,9 @@ if (o.print) {
     pair: () => withSchema(legend(PAIR), ref ? PAIR_WITH_REFERENCE : PAIR_VERDICT),
     planner: () => PLANNER,
     plan: () => PLAN_SYSTEM,
-    picker: () => PICKER,
     'plan-picker': () => PLAN_PICKER,
   };
-  if (!prompts[o.print]) throw new Error('--print takes explainer, judge, pair, planner, plan, picker or plan-picker');
+  if (!prompts[o.print]) throw new Error('--print takes explainer, judge, pair, planner, plan or plan-picker');
   process.stdout.write(prompts[o.print]());
   process.exit(0);
 }

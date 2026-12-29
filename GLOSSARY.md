@@ -65,7 +65,7 @@ A proposed idea whose board checks all held, shown on the fact sheet in `verifie
 _Avoid_: concept (when an unchecked proposal is meant)
 
 **Closing line**:
-The line that ends an answer or a plan with something to take to later games. In an answer it is the rule line when a rule of thumb fits the position, else the advice line; always the advice line when the comparison is settled within two moves. A plan has only a rule line, under its reason, and none when the plan is tactical or no rule of thumb fits.
+The line that ends an answer or a plan with something to take to later games. In an answer it is the advice line. In a plan it is the rule line, under its reason, and none when the plan is tactical or no rule of thumb fits.
 _Avoid_: last line, takeaway
 
 **Advice line**:
@@ -73,11 +73,11 @@ The closing line the explainer writes itself, starting "Next time:": the habit t
 _Avoid_: tip, next-time line
 
 **Rule line**:
-The closing line made from a book rule of thumb: the rule's sentence, word for word from a fixed list, then a "Here:" tie to a square, piece or pawn on the board. It reads "Rule bent" when the better move, or a plan's engine line, breaks the rule of thumb.
+A plan's closing line, made from a book rule of thumb: the rule's sentence, word for word from a fixed list, then a "Here:" tie to a square, piece or pawn on the board. It reads "Rule bent" when the engine line breaks the rule of thumb.
 _Avoid_: principle line; rule (alone, for a rule of thumb: the rules are the explainer's writing instructions)
 
 **Rule picker**:
-The call, to the picked model, that chooses at most one rule of thumb for a sheet and backs it with board checks. A pick with a board check that fails gives no rule line.
+The call, to the picked model, that chooses at most one rule of thumb for a plan sheet and backs it with board checks. A pick with a board check that fails gives no rule line.
 _Avoid_: picker (alone), rule LLM
 
 ## Planning

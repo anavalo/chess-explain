@@ -20,7 +20,7 @@ import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNear
 import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
-import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, MAX_WORDS, CHECKS_MARK, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { JUDGE, LEGEND, PAIR, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, MAX_WORDS, CHECKS_MARK, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
 import { badLines, moveGrade } from './src/writer.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
@@ -474,13 +474,13 @@ assert.match(one(start, { op: 'toString', args: {}, expect: 'x' }).error!, /unkn
 const told = (prompt: string) => [...prompt.matchAll(/^- ([a-z_]+) \{/gm)].map(m => m[1]).sort();
 assert.deepEqual(told(PLANNER), Object.keys(CHECKS).sort());
 assert.deepEqual(told(PROPOSER), Object.keys(CHECKS).filter(op => op !== 'route').sort());
-// the rule picker gets the proposer's check rows word for word, and every rule of the pool, for a fact sheet and for a
-// plan sheet, each with its own position names; the pool has the 231 rules stage 0 tested plus 6 Workbook rules, unique ids and no source
+// the rule picker gets the proposer's check rows word for word, and every rule of the pool, with
+// the plan sheet's position names; the pool has the 231 rules stage 0 tested plus 6 Workbook rules, unique ids and no source
 const rowLines = (prompt: string) => prompt.split('\n').filter(l => /^- [a-z_]+ \{/.test(l));
-assert.deepEqual([rowLines(PICKER), rowLines(PLAN_PICKER)], [rowLines(PROPOSER), rowLines(PROPOSER)]);
-assert.ok(PICKER.includes('"better_leaf"') && !PICKER.includes('"best_leaf"') && PLAN_PICKER.includes('"best_leaf"') && !PLAN_PICKER.includes('"better_leaf"'));
+assert.deepEqual(rowLines(PLAN_PICKER), rowLines(PROPOSER));
+assert.ok(PLAN_PICKER.includes('"best_leaf"') && !PLAN_PICKER.includes('"better_leaf"'));
 assert.ok(RULE_POOL.length > 0 && RULE_POOL.length <= 237 && new Set(RULE_POOL.map(r => r.id)).size === RULE_POOL.length);
-assert.ok(!/flores/i.test(JSON.stringify(RULE_POOL)) && RULE_POOL.every(r => [PICKER, PLAN_PICKER].every(p => p.includes(`\n${r.id}: ${r.rule}\n`))));
+assert.ok(!/flores/i.test(JSON.stringify(RULE_POOL)) && RULE_POOL.every(r => PLAN_PICKER.includes(`\n${r.id}: ${r.rule}\n`)));
 // the claim list is found past brackets in the reasoning; no list at all is told apart from an empty one
 assert.deepEqual(claimsIn('The sheet says [takes pawn]. Claims:\n[{"concept": "a"}]\nDone [ok].'), [{ concept: 'a' }]);
 assert.deepEqual([claimsIn('none [here]'), claimsIn('[]')], [null, []]);
@@ -629,6 +629,34 @@ assert.deepEqual((await planAnswer(pSheet, async system => (system === PLAN_SYST
   asked.length = 0;
   assert.equal(await plan(why, e4('white pawn'), { ...pSheet, plan_kind: 'tactical' }), why);
   assert.deepEqual(asked.map(([system]) => system), [PLANNER, PLAN_SYSTEM]);
+  await assert.rejects(plan(''), /cut off/); // no text is no plan, rule line or not
+  // which pick counts: a pool rule whose checks all hold, a followed rule before a bent one; a failing check, no check, an
+  // unknown id, another kind, an empty tie or one over 12 words gives no rule line
+  const [a, b] = RULE_POOL, said = (r: Rule) => r.rule[0].toLowerCase() + r.rule.slice(1);
+  const held = [{ pos: 'best:1', op: 'piece_on', args: { square: 'e4' }, expect: 'white pawn' }];
+  const pick = (rule: string, kind = 'follows', here = 'your e4 pawn', checks: Check[] = held) => ({ rule, kind, here, checks });
+  const line = async (...picks: ReturnType<typeof pick>[]) => (await plan('Fine.', JSON.stringify(picks))).replace(/^Fine\.\s*/, '') || null;
+  assert.equal(await line(pick(a.id, 'bent'), pick(b.id)), `Rule: ${said(b)}\nHere: your e4 pawn`);
+  assert.equal(await line(pick(a.id, 'bent')), `Rule bent: ${said(a)}\nHere: your e4 pawn`);
+  assert.equal(await line(pick('Z9-999'), pick(b.id)), `Rule: ${said(b)}\nHere: your e4 pawn`); // a pick that does not count is passed over
+  assert.equal(await line(pick(a.id, 'follows', ' your e4 pawn ')), `Rule: ${said(a)}\nHere: your e4 pawn`);
+  assert.equal(await line(pick(a.id, 'follows', 'word '.repeat(12))), `Rule: ${said(a)}\nHere: ${'word '.repeat(12).trim()}`);
+  for (const bad of [pick(a.id, 'follows', 'x', [{ ...held[0], expect: 'empty' }]), pick(a.id, 'follows', 'x', []), pick('Z9-999'), pick(a.id, 'maybe'),
+    pick(a.id, 'follows', ' '), pick(a.id, 'follows', 'word '.repeat(13))])
+    assert.equal(await line(bad), null);
+  // a picker that never answers holds a plan for 30 seconds (here: none) from when it is written, then it goes as written
+  const timeout = globalThis.setTimeout, waits: (number | string | undefined)[] = [];
+  globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => (waits.push(ms), timeout(f, 0, ...args))) as typeof timeout;
+  try {
+    assert.equal((await planAnswer(pSheet, async system => {
+      if (system === PLANNER) return planner;
+      if (system === PLAN_PICKER) return new Promise<string>(() => {});
+      await new Promise(setImmediate);
+      waits.push('written');
+      return why;
+    })).text, why);
+  } finally { globalThis.setTimeout = timeout; }
+  assert.deepEqual(waits, ['written', 30_000]);
 }
 // the board: an arrow for the first move, circles only on targets the text names, red to attack, at most 4
 assert.deepEqual(planShapes(pSheet, pr.ideas, 'Play 1.e4, then hit **e5**.'),
@@ -1030,14 +1058,14 @@ globalThis.fetch = (async (url, { body }: RequestInit) => ((sent = JSON.parse(bo
 assert.equal(await anthropic(PROPOSER, cSheet, 'key', 'claude-opus-5-6'), 'Fine.');
 const cached = (text: string) => [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
 assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', cached(PROPOSER), [{ role: 'user', content: JSON.stringify(cSheet, null, 1) }]]);
-// prompt caching: with depth on, the proposer's prompt and then the explainer's and the rule picker's go as one cached block each
+// prompt caching: with depth on, the proposer's prompt and then the explainer's go as one cached block each
 {
   const seen: unknown[] = [];
   globalThis.fetch = (async (url, { body }: RequestInit) => (seen.push(JSON.parse(body as string).system), Response.json({ stop_reason: 'end_turn',
     content: [{ type: 'text', text: seen.length === 1 ? JSON.stringify(claims) : 'Fine.' }] }))) as typeof fetch;
   const r = await answer(cSheet, llmWith('key'), { model: 'claude-opus-5-6', depth: true });
   assert.deepEqual([r.text, r.concepts!.length], ['Fine.', 1]);
-  assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor()), cached(PICKER)]);
+  assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor())]);
 }
 // the writer's questions: moves are played from the position, an illegal one comes back with the legal ones, a pass's
 // lines are not the game's, and the limits hold. Questions asked at once share one fair-play check, and its refusal is kept
@@ -1242,7 +1270,6 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
   const run = async (...replies: (string | Error)[]) => {
     const sent: { your_first_text?: string; problems_found?: string[] }[] = [], heard: string[] = [];
     const { text } = await answer(cSheet, async (system, f, model, onText) => {
-      if (system === PICKER) return '[]';
       sent.push(f);
       const reply = replies.shift()!;
       if (reply instanceof Error) throw reply;
@@ -1264,14 +1291,13 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
 // answer(): the reasons go last in the writer's facts only, with their legend entry; without any, nothing changes
 {
   for (const depth of [false, true]) {
-    const calls: [string, ExplainerSheet][] = [], picked: object[] = [];
-    const llm: Llm = async (system, facts) => (system === PICKER ? (picked.push(facts), '[]') : (calls.push([system, facts as ExplainerSheet]), system === PROPOSER ? JSON.stringify(claims) : 'Fine.'));
+    const calls: [string, ExplainerSheet][] = [];
+    const llm: Llm = async (system, facts) => (calls.push([system, facts as ExplainerSheet]), system === PROPOSER ? JSON.stringify(claims) : 'Fine.');
     const recent: Reason[] = [{ move: '1. e4', said: 'First.', ideas: [] }];
     await answer(cSheet, llm, { depth, recent });
     await answer(cSheet, llm, { depth, recent: [] });
     const [w, plain] = depth ? [calls[1], calls[3]] : [calls[0], calls[1]];
     if (depth) assert.ok(!('recent_reasons' in calls[0][1]) && !('recent_reasons' in calls[2][1])); // the proposer's
-    assert.ok(picked.length === 2 && picked.every(f => !('recent_reasons' in f) && !('top' in f))); // the rule picker's: the sheet, without the reasons
     assert.deepEqual(Object.keys(w[1]), [...Object.keys(plain[1]), 'recent_reasons']);
     assert.deepEqual(w[1].recent_reasons, recent);
     assert.equal(w[0], systemFor(true));
@@ -1279,77 +1305,22 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
     assert.deepEqual(plain[1].verified_concepts, depth ? (await withConcepts(cSheet, async () => JSON.stringify(claims))).concepts : null);
   }
 }
-// the rule line, through answer(): a pool rule whose checks all hold, as "Rule:" / "Here:", a followed rule before a
-// bent one; a failing check, no check, an unknown id, another kind, an empty tie or one over 12 words: no rule line.
-// The picker is the ideas model, and gets the sheet
+// an answer keeps the closing line the writer wrote: no call but the writer's (and the ideas call's), the stream as it
+// comes, "Next time:" too, then the text once more; no text is no answer, and a decline stays a decline
 {
-  const d4 = [{ pos: 'better:1', op: 'piece_on', args: { square: 'd4' }, expect: 'white pawn' }];
-  const pick = (rule: string, kind = 'follows', here = 'your d4 pawn', checks: Check[] = d4) => ({ rule, kind, here, checks });
-  const line = async (...picks: ReturnType<typeof pick>[]) => (await answer(cSheet, async (system, f, model) => (system !== PICKER ? 'Fine.'
-    : (assert.deepEqual([f, model], [cSheet, 'claude-fable-5-2']), JSON.stringify(picks))))).text.replace(/^Fine\.\n?/, '') || null;
-  const [a, b] = RULE_POOL, said = (r: Rule) => r.rule[0].toLowerCase() + r.rule.slice(1);
-  assert.equal(await line(pick(a.id)), `Rule: ${said(a)}\nHere: your d4 pawn`);
-  assert.equal(await line(pick(a.id, 'bent'), pick(b.id)), `Rule: ${said(b)}\nHere: your d4 pawn`);
-  assert.equal(await line(pick(a.id, 'bent')), `Rule bent: ${said(a)}\nHere: your d4 pawn`);
-  assert.equal(await line(pick('Z9-999'), pick(b.id)), `Rule: ${said(b)}\nHere: your d4 pawn`); // a pick that does not count is passed over
-  assert.equal(await line(pick(a.id, 'follows', ' your d4 pawn ')), `Rule: ${said(a)}\nHere: your d4 pawn`);
-  assert.equal(await line(pick(a.id, 'follows', 'word '.repeat(12))), `Rule: ${said(a)}\nHere: ${'word '.repeat(12).trim()}`);
-  for (const bad of [pick(a.id, 'follows', 'x', [{ ...d4[0], expect: 'empty' }]), pick(a.id, 'follows', 'x', []), pick('Z9-999'), pick(a.id, 'maybe'),
-    pick(a.id, 'follows', ' '), pick(a.id, 'follows', 'word '.repeat(13))])
-    assert.equal(await line(bad), null);
-  // the rule line takes the place of the "Next time:" line, or closes a text that has none; no rule line (a failing
-  // check, an unknown id, no list, a picker that throws) leaves the text as written, and a decline stays a decline
-  const text = 'd4 takes the centre.\nNext time: ask what e4 gives up.', rule = `Rule: ${said(a)}\nHere: your d4 pawn`;
-  const good = JSON.stringify([pick(a.id)]);
-  const run = async (reply: string | Error, written = text) => (await answer(cSheet, async system => {
-    if (system !== PICKER) return written;
-    if (reply instanceof Error) throw reply;
-    return reply;
-  })).text;
-  assert.equal(await run(good), `d4 takes the centre.\n${rule}`);
-  assert.equal(await run(good, 'd4 takes the centre.\n\n**Next time:** ask.\n'), `d4 takes the centre.\n\n${rule}`);
-  for (const here of ['Here: e5 falls.', '**Here:** e5 falls.']) // the advice line's own tie goes with it
-    assert.equal(await run(good, `d4 takes the centre.\nNext time: ask.\n${here}`), `d4 takes the centre.\n${rule}`);
-  assert.equal(await run(good, 'd4 takes the centre.'), `d4 takes the centre.\n${rule}`);
-  assert.equal(await run(good, 'd4.\nNext time: ask.\nThen play on.'), `d4.\n${rule}\nThen play on.`); // only the advice line goes
-  await assert.rejects(run(good, ''), /cut off/); // no text is no answer, rule line or not
-  for (const reply of [JSON.stringify([pick(a.id, 'follows', 'x', [{ ...d4[0], expect: 'empty' }])]), JSON.stringify([pick('Z9-999')]), 'No rule.', new Error('down')])
-    assert.equal(await run(reply), text);
-  assert.equal(await run(good, DECLINED), DECLINED);
-  // the stream: until the picker settles (after the writer's last piece), nothing from "Next time:" on shows, nor a
-  // last line that may yet become it; then the closed text, once
-  let settle!: () => void;
-  const heard: string[] = [], pieces = ['d4 takes', ' the centre.\nN', 'ext ti', 'me: ask what e4 gives up.'];
-  const streamed = answer(cSheet, (system, f, model, onText) => (system === PICKER ? new Promise<string>(r => { settle = () => r(good); })
-    : (async () => { let t = ''; for (const p of pieces) onText!(t += p); return t; })()), { onText: t => heard.push(t) });
-  await new Promise(setImmediate);
-  assert.deepEqual(heard, ['d4 takes', 'd4 takes the centre.\n', 'd4 takes the centre.\n', 'd4 takes the centre.\n']);
-  settle();
-  assert.deepEqual([(await streamed).text, heard.slice(4)], [`d4 takes the centre.\n${rule}`, [`d4 takes the centre.\n${rule}`]]);
-  // a bold "**Next time:**" is held back from its first star; a text that ends on a line break is not held back
-  const bold: string[] = [];
-  await answer(cSheet, async (system, f, model, onText) => (system === PICKER ? good
-    : (async () => { let t = ''; for (const p of ['d4.\n', '**', 'Next time:** ask.']) onText!(t += p); return t; })()), { onText: t => bold.push(t) });
-  assert.deepEqual(bold, ['d4.\n', 'd4.\n', 'd4.\n', `d4.\n${rule}`]);
-  // a picker that never answers holds a text for 30 seconds (here: none) from when it is written, then it goes as written
-  const timeout = globalThis.setTimeout, waits: (number | string | undefined)[] = [];
-  globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => (waits.push(ms), timeout(f, 0, ...args))) as typeof timeout;
-  try {
-    assert.equal((await answer(cSheet, async system => {
-      if (system === PICKER) return new Promise<string>(() => {});
-      await new Promise(setImmediate);
-      waits.push('written');
-      return text;
-    })).text, text);
-  } finally { globalThis.setTimeout = timeout; }
-  assert.deepEqual(waits, ['written', 30_000]);
-}
-// a sheet settled within two moves: the ideas call and the writer, but no picker, so the text keeps its own closing line
-for (const by of ['material', 'mate', null] as const) {
-  const calls: string[] = [];
-  const a = await answer({ ...cSheet, settled_within_two_moves: by }, async system => { calls.push(system); return system === PICKER || system === PROPOSER ? '[]' : 'It hangs.\nNext time: look.'; }, { depth: true });
-  assert.equal(a.text, 'It hangs.\nNext time: look.');
-  assert.deepEqual([calls.length, calls.includes(PROPOSER), calls.includes(PICKER)], [by ? 2 : 3, true, !by]);
+  const text = 'd4 takes the centre.\nNext time: ask what e4 gives up.\nHere: e5 falls.', heard: string[] = [], calls: string[] = [];
+  const run = (written: string, depth = false) => answer(cSheet, async (system, f, model, onText) => {
+    calls.push(system);
+    if (system === PROPOSER) return '[]';
+    for (const n of [8, 24, written.length]) onText?.(written.slice(0, n));
+    return written;
+  }, { depth, onText: t => heard.push(t) });
+  assert.equal((await run(text)).text, text);
+  assert.deepEqual(heard, [text.slice(0, 8), text.slice(0, 24), text, text]);
+  assert.equal((await run(text, true)).text, text);
+  assert.deepEqual(calls, [systemFor(), PROPOSER, systemFor()]);
+  assert.equal((await run(DECLINED)).text, DECLINED);
+  await assert.rejects(run(''), /cut off/);
 }
 // the sheets of the next moves, built ahead on fake engines. A search answers a millisecond later, or at once on `stop`,
 // with the first legal moves, scored by the position and by the searches the engine ran since ucinewgame (as its hash
@@ -1503,7 +1474,7 @@ for (const by of ['material', 'mate', null] as const) {
     const board: PanelBoard = { tab: 1, read: async () => (log.push('read'), here), play: async (...line) => void log.push(['play', ...line]), punish: async (...line) => void log.push(['punish', ...line]) };
     const requests = panelRequests({ storage, version: '0.71', engines: async () => eng,
       activeBoard: async () => (await new Promise(setImmediate), { ...board, tab: front }) }); // another tab may show the same game
-    const asked: string[] = [], writer: Llm = async (system, facts, model) => (system === PICKER ? '[]' : (asked.push(model), `Answer ${asked.length}.`));
+    const asked: string[] = [], writer: Llm = async (system, facts, model) => (asked.push(model), `Answer ${asked.length}.`);
     const explain = (ask?: ExplainAsk, hear?: ExplainHooks) => requests.explain(board, writer, { move: '', depth: false, model: 'm1', ...ask }, hear);
     const done = async (p: Promise<ExplainGot | null>) => { const got = await p; await got?.ahead; return got!; }; // the request, then its build ahead
     // the board's next game move unless one is typed; neither is an error, and the next request still runs
@@ -1611,7 +1582,7 @@ for (const by of ['material', 'mate', null] as const) {
       return Response.json(id === 'zz_no_such_user_zz' ? [] : [{ id, playing: id === 'in_a_game' }]);
     };
     const board: PanelBoard = { tab: 1, read: async () => here, play: async () => {}, punish: async (...line) => void events.push(['punish', ...line].join(' ')) };
-    const llm: Llm = async (system, facts) => (system === PICKER ? '[]' : system === PROPOSER ? proposer : (events.push('llm'), written.push(facts as ExplainerSheet), reply()));
+    const llm: Llm = async (system, facts) => (system === PROPOSER ? proposer : (events.push('llm'), written.push(facts as ExplainerSheet), reply()));
     const door = (version = '0.81', store: Store = storage) => panelRequests({ storage: store, version, engines: async () => (events.push('engines'), eng), activeBoard: async () => null });
     const requests = door(), m1 = { move: '', depth: false, model: 'm1' };
     const at = (n: number, more?: Partial<BoardPosition>): BoardPosition => ({ ...spots[n], best: undefined, user: 'fable6', game: 'g1', ahead: [], last: null, practice: true, ...more });
@@ -1839,11 +1810,11 @@ function recordedEngines(): ReplayEngines {
 const engines = record ? await recordingEngines() : recordedEngines();
 let facts!: ExplainerSheet;
 const sheets: object[] = [];
-// the LLM stub: logs each call (and whether it streams); the proposer gets `proposer`, the rule picker `picker`, the
+// the LLM stub: logs each call (and whether it streams); the proposer gets `proposer`, the
 // writer's facts are kept in `sheets`; ask() keeps the last full sheet in `facts`
-let calls: string[][] = [], proposer: string | null = null, picker = '[]';
+let calls: string[][] = [], proposer: string | null = null;
 const stub = async (system: string, f: object, model: string, onText?: OnText) => (calls.push([system, model, ...onText ? ['streams'] : []]),
-  system === PROPOSER ? proposer! : system === PICKER ? picker : (sheets.push(f), '(stub)'));
+  system === PROPOSER ? proposer! : (sheets.push(f), '(stub)'));
 // every sheet asked for below is a full one but the about-equal case's, which only lists its keys
 const ask = async (fen: string, move: string, best: string | null, { history, ...opts }: ExplainOptions & { history?: History } = {}) => {
   const got = await explainMove(engines, { fen, move, best, history }, stub, opts) as Explained & { facts: ExplainerSheet };
@@ -1868,7 +1839,7 @@ try {
   assert.ok(r.result.lines.includes(facts.alternative.if_opp_plays_the_threat_at_once!)); // a link may play the threat line too
   calls = [];
   r = await ask('r4rk1/p1p2pp1/1pnb1q1p/3p1b2/P2P4/1NP2N2/1P2BPPP/R2QR1K1 b - - 0 13', 'Rfe8', 'c6e7', { depth: true });
-  assert.match(r.text, /about as good as/); // equal moves: no LLM call (no rule picker either), plain verdict, even with depth on
+  assert.match(r.text, /about as good as/); // equal moves: no LLM call, plain verdict, even with depth on
   assert.equal(r.result.equal, true); // and the panel offers Find plan
   assert.deepEqual(r.result.rows.map(m => [m.kind, m.label]), [['best', 'engine move'], ['also', 'about as good']]); // neither is marked worse
   assert.deepEqual([calls, r.concepts, r.read], [[], null, undefined]);
@@ -1932,9 +1903,9 @@ try {
     { concept: 'wrong', claim: 'x', checks: [{ pos: 'start', op: 'king_square', args: { side: 'white' }, expect: 'h1' }] }])}`;
   r = await ask('2rq1rk1/R2n1ppp/4p3/2pb4/5B2/6P1/1Q2PPBP/3R2K1 w - - 0 21', 'e4', 'b2a1',
     { model: 'claude-fable-5-2', depth: true, onStep: t => steps.push(t), onSheet: (...a) => sheetSeen.push([calls.length, ...a]), onText: () => {} });
-  // the picked model proposes, writes and picks the rule line; only the explainer streams; the panel gets the rows and
+  // the picked model proposes and writes; only the explainer streams; the panel gets the rows and
   // lines before any LLM call
-  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-fable-5-2', 'streams'], [PICKER, 'claude-fable-5-2']]);
+  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-fable-5-2', 'streams']]);
   assert.deepEqual(sheetSeen, [[0, r.result.rows, r.result.lines]]);
   // the writer gets the trades; a trade on offer that neither main line takes has its own line, and a move link can play it
   const { trades } = facts.top!, offer = trades!.other_trades![0];
@@ -1943,11 +1914,11 @@ try {
   assert.deepEqual((sheets.at(-2) as { trades?: unknown }).trades, trades);
   assert.match(linkMoves('21.Bxd5 exd5', r.result.lines), /data-line="Bxd5 exd5"/);
   assert.deepEqual(steps, ['Looking for positional ideas', 'Asking the model']);
-  // a pick of two models: the first proposes and picks the rule line, the second writes; with depth off the proposer is not called
+  // a pick of two models: the first proposes, the second writes; with depth off the proposer is not called
   const split: string[][] = [], by = async (system: string, f: object, model: string) => (split.push([system, model]), system === PROPOSER ? proposer! : '(stub)');
   await answer(r.facts, by, { model: 'm1+m2', depth: true });
   await answer(r.facts, by, { model: 'm1+m2' });
-  assert.deepEqual(split, [[PROPOSER, 'm1'], [systemFor(), 'm2'], [PICKER, 'm1'], [systemFor(), 'm2'], [PICKER, 'm1']]);
+  assert.deepEqual(split, [[PROPOSER, 'm1'], [systemFor(), 'm2'], [systemFor(), 'm2']]);
   assert.deepEqual([r.read, r.concepts], [true, [{ concept: 'king', claim: 'Your king is on g1.', checked: ['now, before your move: your king on g1'] }]]);
   assert.equal(r.result.note, null);
   // an idea with an attack the text names: its shape is in the result, on the position it was checked in, with its key
@@ -1969,7 +1940,7 @@ try {
   calls = [];
   proposer = 'No ideas.';
   r = await ask('r4rkb/ppR5/3Np1pp/4n3/5N2/4Q3/q4PPP/3R2K1 w - - 2 24', 'Re7', 'd1f1', { depth: true });
-  assert.equal(facts.settled_within_two_moves, 'material'); // Re7 loses a knight at once, so there is no picker call
+  assert.equal(facts.settled_within_two_moves, 'material'); // Re7 loses a knight at once
   assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-opus-5-6']]); // the default pick: one model for the ideas, one writes
   assert.deepEqual([r.read, r.concepts, 'verified_concepts' in facts, facts.verified_concepts], [false, null, true, null]);
   assert.equal(r.result.note, 'Could not read the positional ideas in the reply.');

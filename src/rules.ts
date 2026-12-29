@@ -1,4 +1,4 @@
-// The rule line's pool: book rules of thumb as {id, rule, unless?}, the picker's list (PICKER in prompt.ts, the rule
+// The rule line's pool: book rules of thumb as {id, rule, unless?}, the picker's list (PLAN_PICKER in prompt.ts, the rule
 // line in closing.ts). Written by eval-out-rules/tools/pool.mjs; do not edit by hand.
 export type Rule = { id: string; rule: string; unless?: string };
 export const RULE_POOL: Rule[] = [
