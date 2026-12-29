@@ -90,6 +90,10 @@ export interface Prepares {
   follow_up_fails: string | null;
   better_move_guards: SquareName | null;
 }
+/** One engine line in plain move notation, with its eval from the player's side and what that means in words (see standing). */
+export interface TopLine { line: string; eval: string; standing: string }
+/** The engine's best lines, for the writer (see topLines): the position's, and the opponent's replies to the compared move. */
+export interface TopLines { best_lines: TopLine[]; compared_move?: string; replies_to_compared_move?: TopLine[] }
 /** The sheet when the two moves are about equal: only their scores. */
 export interface AboutEqualSheet {
   /** type only: keeps a full sheet from passing for a short one, so aboutEqual() can narrow */
@@ -121,6 +125,8 @@ export interface FullFactSheet {
   sf15_term_diff_alternative_minus_played: Record<string, number>;
   sf15_term_diff_by_side: Record<string, SideSplit> | null;
   sf15_total_gap: number | null;
+  /** For the writer only; a sheet saved before 1.1 has none. */
+  top?: TopLines;
 }
 /** What factSheet() returns. */
 export type FactSheet = FullFactSheet | AboutEqualSheet;
@@ -151,6 +157,8 @@ export interface PlanFacts {
   best: PlanLine;
   also_good: AlsoGood | null;
   pawn_pushes_in_line: string[] | null;
+  /** For the writer only; a sheet saved before 1.1 has none. */
+  top?: TopLines;
 }
 
 export const NODES = 2_000_000;
@@ -162,6 +170,7 @@ const LEAF_PLIES = 6; // SF 15 terms are measured within this many plies of each
 // centipawns the opponent must gain with a free move before the position's threat is reported. A free move is worth
 // a tempo (up to ~0.5) anyway; above that it is a plan, such as a g4-g5 pawn storm.
 const QUIET_THREAT = 50;
+const TOP_NODES = 1_000_000, TOP_LINES = 3, TOP_PLIES = 8; // the writer's extra lines (see topLines)
 
 // SF 15 game phase (src/material.cpp): non-pawn material between these limits maps to 0..128
 const MIDGAME_LIMIT = 15258, ENDGAME_LIMIT = 3915;
@@ -912,12 +921,41 @@ async function otherBest(sf: UciLink, pos: Position, not: string | undefined, no
   return infos.map(i => i.pv[0]).find(m => m !== not);
 }
 
+/** Who stands better, in words, from the player's eval in centipawns. The writer takes the size of an edge from here:
+    left to itself it misjudged it in 19 of its 30 wrong claims (GMBench, 2026-12-29). */
+export function standing(cp: number): string {
+  const n = Math.abs(cp), side = cp > 0 ? 'you are' : 'your opponent is';
+  return n < 30 ? 'about equal' : `${side} ${n < 70 ? 'slightly better' : n < 150 ? 'clearly better' : n < 200 ? 'much better' : 'winning'}`;
+}
+
+/** The engine's best three lines in `pos` and, for a compared move (UCI), its best three replies: one search each, on
+    `sf` and `sf2` at the same time, with the engines' memory cleared first, so they do not depend on what ran before. */
+async function topLines({ sf, sf2 }: Pick<Engines, 'sf' | 'sf2'>, pos: Position, compared: string | null, nodes: number): Promise<TopLines> {
+  const you = pos.turn;
+  const lines = async (e: UciLink, from: Position) => {
+    await e.until(['ucinewgame', 'isready'], l => l === 'readyok');
+    return (await search(e, from, nodes, { multipv: TOP_LINES })).map(({ score, pv }): TopLine => {
+      let b = from;
+      const out = pv.slice(0, TOP_PLIES).map((m, i) => {
+        const text = `${i === 0 || b.turn === 'white' ? moveNo(b) : ''}${san(b, m)}`;
+        b = play(b, m);
+        return text;
+      });
+      const mine = pov(score, from, you);
+      return { line: out.join(' '), eval: scoreStr(mine), standing: standing(cpOf(mine)) };
+    });
+  };
+  const next = compared ? play(pos, compared) : null;
+  const [best_lines, replies] = await Promise.all([lines(sf, pos), next && !next.isEnd() ? lines(sf2, next) : null]);
+  return { best_lines, ...compared && { compared_move: san(pos, compared) }, ...replies && { replies_to_compared_move: replies } };
+}
+
 /** `pos` is the board for `fen`. `played` and `vs` are UCI moves; `vs` null means the engine's best other move, and then the higher-scored of the
     two is the sheet's alternative (see factSheet): the build never picks a worse better move itself.
     One move's line runs on `sf` and the other's on `sf2` at the same time. Each engine always gets the
     same searches in the same order, so its hash table carries the same history and the lines stay the same every run.
     When the two moves are about equal the sheet stops at their scores, the only facts their answer needs. */
-async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position, played: string | undefined, vs: string | null, nodes = NODES): Promise<FactSheet> {
+async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position, played: string | undefined, vs: string | null, nodes = NODES, compared = played): Promise<FactSheet> {
   let [[{ score: before, pv: best }], other] = await Promise.all([
     search(sf, pos, nodes),
     vs ?? otherBest(sf2, pos, played, nodes),
@@ -987,6 +1025,7 @@ async function buildFacts({ sf, sf2, sf15 }: Engines, fen: string, pos: Position
     sf15_term_diff_alternative_minus_played: Object.fromEntries(diff.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))),
     sf15_term_diff_by_side: bySide(diff, sides[other], sides[played]),
     sf15_total_gap: hasTerms ? round2((a.Total ?? 0) - (p.Total ?? 0)) : null,
+    top: await topLines({ sf, sf2 }, pos, compared!, Math.min(nodes, TOP_NODES)),
   };
 }
 
@@ -1109,9 +1148,10 @@ export async function factSheet(engines: Engines, fen: string, move: string, bes
   try {
     // the hash and history tables carry over from earlier requests: clear them, so the same request gives the same lines
     await Promise.all([e.sf, e.sf2].map(x => x.until(['ucinewgame', 'isready'], l => l === 'readyok')));
+    const compared = played;
     // you played lichess's move: still explain that move, against the best other move
     if (vs === played) played = await otherBest(e.sf, pos, played, nodes);
-    return await buildFacts(e, fen, pos, played, vs, nodes);
+    return await buildFacts(e, fen, pos, played, vs, nodes, compared);
   } finally {
     await e.idle?.();
   }
@@ -1193,5 +1233,6 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
       line_with_evals: await lineWithEvals(sf, pos, other.pv, Math.max(Math.floor(nodes / 10), 100_000), 8),
     } : null,
     pawn_pushes_in_line: orNull(pawnPushes(pos, pv, pos.turn).filter(p => p.point).map(p => p.text)),
+    top: await topLines({ sf, sf2 }, pos, null, Math.min(nodes, TOP_NODES)),
   };
 }

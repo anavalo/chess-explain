@@ -51,12 +51,14 @@ type Ply = Pick<LinePly, 'no' | 'san'>;
 /** Marks the numbered variations in md() output ("14...Rfe8 15.Nbd2 Ne7"): each move becomes a link whose data-line
     holds the SAN moves from the explained position through it. `lines` are line_with_evals strings from that position.
     A move is linked only when the lines give it one history; the moves after it in its run count too (both lines may
-    hold 12...Qa8, only one 12...Qa8 13.Qc2). */
+    hold 12...Qa8, only one 12...Qa8 13.Qc2). A line without evals is one of the writer's extra lines (topAsLines() in
+    request.ts): it counts only for a move that no line with evals gives. */
 export function linkMoves(html: string, lines: string[]): string {
   // every line as [{no, san}]; a "Why X fails:" line branches off its main line at its first move, or goes on from its
   // end when the main line stops before that move
-  const vars = lines.filter(Boolean).flatMap(text => {
+  const extra = new Set<Ply[]>(), vars = lines.filter(Boolean).flatMap(text => {
     const [main, ...whys] = linePlies(text).map(row => row.map(({ no, san }) => ({ no, san: san.replace(/[+#]/g, '') })));
+    if (!/ \([^()]+\)/.test(text)) extra.add(main);
     return [main, ...whys.map(w => { const at = main.findIndex(m => m.no === w[0]?.no); return [...main.slice(0, at < 0 ? main.length : at), ...w]; })];
   });
   return html.replace(RUN, run => {
@@ -72,7 +74,8 @@ export function linkMoves(html: string, lines: string[]): string {
     }
     let k = 0;
     return run.replace(TOKEN, tok => {
-      const found = new Set(at[k++].map(([v, i]) => v.slice(0, i + 1).map(m => m.san).join(' ')));
+      const can = at[k++], own = can.filter(([v]) => !extra.has(v));
+      const found = new Set((own.length ? own : can).map(([v, i]) => v.slice(0, i + 1).map(m => m.san).join(' ')));
       return found.size === 1 ? `<a href="#" data-line="${[...found][0]}">${tok}</a>` : tok;
     });
   });

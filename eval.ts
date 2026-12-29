@@ -20,7 +20,7 @@
 // --deep runs the deeper read before each answer (as the panel's positional depth switch does), and gives the judge, the
 // pairwise judge and --print the "verified_concepts" legend entry; to compare a deep run with a plain one, judge both with --deep.
 // --plan builds Find plan's plan sheets (with --no-llm) for each position's FEN instead, and --print planner|plan|plan-picker
-// prints the planner, plan-writer and plan rule picker prompts, for subagent runs; the summary checks plans at 200 words. A plan sheet in
+// prints the planner, plan-writer and plan rule picker prompts, for subagent runs; the summary checks plans and answers at the same word limit. A plan sheet in
 // --facts DIR gets its plan (the planner, then the plan writer), not an explanation.
 // --masked writes <name>.masked.txt per answer, with the two candidate moves hidden, for a reader (a Haiku subagent) to say
 // which move the text argues for in <name>.masked.json ({"better": "<SAN>"}); the summary counts how many it recovers.
@@ -146,7 +146,7 @@ if (o.print) {
   const ref = Object.values(reference).some(Boolean);
   const withSchema = (prompt: string, schema: object) => `${prompt}\n\nReply with only JSON matching this schema:\n${JSON.stringify(schema, null, 1)}`;
   const prompts: Record<string, () => string> = {
-    explainer: () => systemFor(o.deep),
+    explainer: () => systemFor(),
     judge: () => withSchema(legend(JUDGE), ref ? WITH_REFERENCE : VERDICT),
     pair: () => withSchema(legend(PAIR), ref ? PAIR_WITH_REFERENCE : PAIR_VERDICT),
     planner: () => PLANNER,
@@ -397,7 +397,7 @@ function pastLeaf({ sheet, answer }: { sheet: string; answer: string }) {
 function problems({ sheet, answer }: Run) {
   if (!answer) return [];
   const s = JSON.parse(sheet), { read, found } = closingOf(answer);
-  return [...found, ...checkAnswer(read, s, { maxWords: s.best ? 200 : MAX_WORDS })].map(c => c.problem);
+  return [...found, ...checkAnswer(read, s)].map(c => c.problem);
 }
 
 /** Writes <name>.masked.txt: the answer with the better move written "[better move]" and the played one "[played move]",
