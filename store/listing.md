@@ -26,6 +26,7 @@ move. If you are still learning those ideas, this is not the place to start.
 
 What it looks at, besides tactics:
 - Weak squares and outposts, bad bishops, the bishop pair, open files.
+- Piece trades: which pieces come off, what is left after them, and whether you want that.
 - Isolated, backward, doubled and passed pawns, and pawn islands.
 - 31 named pawn structures, such as the Carlsbad, the Hedgehog and the Maroczy bind, with the usual plans
   for your side.
