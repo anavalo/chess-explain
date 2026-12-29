@@ -1,0 +1,140 @@
+// The writer's call and the checks on its text. The facts it gets are the sheet's board facts and lines, the engine's best
+// lines and the ideas checked on the board, with how good a move is and who stands better put in words by code. Its reply
+// ends with board checks behind its claims: a check that fails, or a variation that cannot be played, sends the text back once.
+import { DECLINED, linePlies, play, position, sanToUci, standing } from './explain.ts';
+import { claimsIn, verify } from './concepts.ts';
+import { CHECKS_MARK, PLAN_SYSTEM, REPAIR, systemFor } from './prompt.ts';
+import { parseSan } from './chessops.ts';
+import type { Position } from './chessops.ts';
+import type { Claim, DeepSheet, PlanSheet } from './concepts.ts';
+import type { Llm, OnText, PlanFacts, SheetLine, TopLines } from './explain.ts';
+import type { ExplainerSheet } from './request.ts';
+
+/** Lichess's win chance in percent for the side a sheet's `cp` is for (mate scores count as its 1000 cp cap). */
+export const winChance = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp))));
+/** How serious the compared move is, in lichess's own words and at its limits, so the text agrees with the marks on the board. */
+export function moveGrade(best: number, compared: number): string {
+  const lost = winChance(best) - winChance(compared);
+  return lost >= 15 ? 'a blunder' : lost >= 10 ? 'a mistake' : lost >= 5 ? 'an inaccuracy' : 'playable, but not the best';
+}
+
+const RUN = /(\d+)(\.{3}|…|\.)\s*([KQRBN][a-h]?[1-8]?x?[a-h][1-8][+#]?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?[+#]?)/y;
+const NEXT = /[\s,]+(?:(\d+)(\.{3}|…|\.)\s*)?([KQRBN][a-h]?[1-8]?x?[a-h][1-8][+#]?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?[+#]?)[!?]*(?![\w-])/y;
+/** Every variation in `text` that cannot be played: a numbered run of moves must be legal from the position, or from one
+    that a line of the sheet or an earlier variation of the text reaches at that move number. */
+export function badLines(text: string, fen: string, known: string[][]): { run: string; why: string }[] {
+  const start = position(fen), at = new Map<number, Position[]>();
+  const ply = (p: Position) => p.fullmoves * 2 + (p.turn === 'black' ? 1 : 0);
+  const seen = (p: Position) => { const k = ply(p); at.set(k, [...at.get(k) ?? [], p]); };
+  const run = (from: Position, sans: string[]) => {
+    let b = from, n = 0;
+    for (const s of sans) {
+      const mv = b.isEnd() ? undefined : parseSan(b, s.replace(/[+#]$/, ''));
+      if (!mv) break;
+      b = b.clone(); b.play(mv); seen(b); n++;
+    }
+    return n;
+  };
+  seen(start);
+  for (const sans of known) run(start, sans);
+  const plain = text.replace(/\*+/g, ''), out: { run: string; why: string }[] = [];
+  for (let i = 0; i < plain.length; i++) {
+    if (!/\d/.test(plain[i]) || /[\w.]/.test(plain[i - 1] ?? '')) continue;
+    RUN.lastIndex = i;
+    const m = RUN.exec(plain);
+    if (!m) continue;
+    const sans = [m[3]];
+    let k = Number(m[1]) * 2 + (m[2] === '.' ? 0 : 1), end = RUN.lastIndex;
+    const first = k;
+    for (;;) {
+      while (/[!?]/.test(plain[end] ?? '')) end++;
+      NEXT.lastIndex = end;
+      const n = NEXT.exec(plain);
+      k++;
+      // an unnumbered move goes on with the run; a number has to be the next one, else another variation starts
+      if (!n || n[1] && Number(n[1]) * 2 + (n[2] === '.' ? 0 : 1) !== k) break;
+      if (!n[1] && k % 2 === 0) break; // White's move comes with its number
+      sans.push(n[3]);
+      end = NEXT.lastIndex;
+    }
+    const from = at.get(first) ?? [], done = Math.max(0, ...[...from].map(p => run(p, sans)));
+    if (done < sans.length) out.push({ run: plain.slice(i, end), why: from.length ? `${sans[done]} cannot be played there` : 'no line on the sheet reaches that move number' });
+    i = end - 1;
+  }
+  return out;
+}
+
+/** The streamed text up to the checks; an end that may yet grow into their mark is held back too. */
+function beforeChecks(text: string) {
+  const cut = text.indexOf(CHECKS_MARK);
+  if (cut >= 0) return text.slice(0, cut);
+  const last = text.slice(text.lastIndexOf('\n') + 1);
+  return last && CHECKS_MARK.startsWith(last) ? text.slice(0, -last.length) : text;
+}
+
+type Lined = { [k in 'played' | 'alternative' | 'best' | 'also_good']?: { line_with_evals: string } | null };
+
+/** The writer's text for `sent`, checked: one `llm(system, sent, model, onText)` call, and a second one when a program finds
+    a fault, whose text is taken as it comes but for sentences with a variation that still cannot be played: those are cut.
+    `sheet` is what the checks' position names point into. '' for a reply cut off, as ask() gives it. */
+async function checked(system: string, sent: object, sheet: DeepSheet | PlanSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
+  const l = sheet as Lined, top = sheet.top;
+  const sans = (line: string) => line.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
+  const known = [...[l.played, l.alternative, l.best, l.also_good].flatMap(x => (x ? [linePlies(x.line_with_evals)[0].map(p => p.san)] : [])),
+    ...(top?.best_lines ?? []).map(t => sans(t.line)), ...(top?.replies_to_compared_move ?? []).map(t => [top!.compared_move!, ...sans(t.line)])];
+  const read = (reply: string) => {
+    const cut = reply.indexOf(CHECKS_MARK), text = (cut < 0 ? reply : reply.slice(0, cut)).trim();
+    const claims = cut < 0 ? [] : claimsIn<Claim & { says?: string }>(reply.slice(cut)) ?? [], bad = badLines(text, sheet.fen, known);
+    return { text, bad, problems: [
+      ...bad.map(b => `the variation "${b.run}": ${b.why}`),
+      ...verify(sheet, claims).filter(c => !c.verified).map(c => `"${c.says ?? ''}": ${c.checks.filter(k => !k.ok)
+        .map(k => `${k.op} ${JSON.stringify(k.args ?? {})} at ${k.pos} is ${k.error ?? k.value}, not ${JSON.stringify(k.expect)}`).join('; ') || 'no check given'}`)] };
+  };
+  const reply = await llm(system, sent, model, onText && (t => onText(beforeChecks(t))));
+  if (!reply || reply === DECLINED) return reply;
+  const first = read(reply);
+  if (!first.problems.length) return first.text;
+  // a second call that fails or declines must not lose the text there is
+  const again = await llm(system + REPAIR, { ...sent, your_first_text: first.text, problems_found: first.problems }, model).catch(() => '');
+  const { text, bad } = again && again !== DECLINED ? read(again) : first;
+  return bad.reduce(without, text).replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** `text` without the sentences that hold the variation `run`. */
+function without(text: string, { run }: { run: string }) {
+  const has = (s: string) => s.replace(/\*+/g, '').includes(run);
+  return text.split('\n').map(line => (has(line) ? line.split(/(?<=[.!?:]\**)\s+(?=\**[A-Z])/).filter(s => !has(s)).join(' ') : line)).join('\n');
+}
+
+const board = (s: Pick<PlanFacts, 'fen' | 'side_to_move' | 'position_before_move' | 'imbalances' | 'opponent_threat' | 'material_before_any_move'>) => ({
+  fen: s.fen, side_to_move: s.side_to_move, position_before_move: s.position_before_move, imbalances: s.imbalances,
+  opponent_threat: s.opponent_threat, material_balance: s.material_before_any_move,
+});
+
+/** The Explain writer's text for a fact sheet (with the deeper read's concepts and the reasons for earlier moves, when it has them). */
+export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onText?: OnText): Promise<string> {
+  const { played, alternative, top, recent_reasons } = sheet, compared = top?.compared_move ?? played.move;
+  const best = sanToUci(sheet.fen, [compared])[0] === sanToUci(sheet.fen, [alternative.move])[0];
+  const line = ({ move, latest_sf_eval, line_with_evals }: SheetLine) => ({ move, latest_sf_eval, line_with_evals });
+  return checked(systemFor(!!recent_reasons), {
+    ...board(sheet),
+    compared_move: compared,
+    verdict_on_it: best ? 'the best move' : moveGrade(alternative.cp, played.cp),
+    standing_before: standing(alternative.cp), standing_after_it: standing(best ? alternative.cp : played.cp),
+    played: line(played), better: line(alternative),
+    best_lines: top?.best_lines ?? null, replies_to_compared_move: top?.replies_to_compared_move ?? null,
+    played_move_does: sheet.played_move_does, prepares: sheet.prepares, after_each_line: sheet.after_each_line,
+    verified_concepts: sheet.verified_concepts ?? null,
+    ...recent_reasons && { recent_reasons },
+  }, sheet, llm, model, onText);
+}
+
+/** The Find plan writer's text for a plan sheet with the planner's ideas. */
+export function writePlan(sheet: PlanSheet, llm: Llm, model: string): Promise<string> {
+  const { best, also_good, plan_kind, top, verified_plan_ideas } = sheet, e = best.latest_sf_eval;
+  const { move, latest_sf_eval, line_with_evals } = best;
+  return checked(PLAN_SYSTEM, {
+    ...board(sheet), standing: standing(e.startsWith('mates') ? 10_000 : e.startsWith('gets') ? -10_000 : Number(e) * 100), plan_kind,
+    best: { move, latest_sf_eval, line_with_evals }, also_good, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
+  }, sheet, llm, model);
+}

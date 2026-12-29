@@ -95,7 +95,7 @@ A proposed idea whose board checks all held, shown on the plan sheet with its ch
 _Avoid_: concept, verified concept (those belong to a fact sheet)
 
 **Plan**:
-What the user gets for one plan sheet: a goal, two or three steps and a reason, written from the plan ideas, with a closing line when a rule of thumb fits.
+What the user gets for one plan sheet: who stands better, the move to play and what both sides want next, written from the plan ideas and the engine's best lines, with a closing line when a rule of thumb fits.
 _Avoid_: answer (that one explains two moves)
 
 **Pawn structure**:
@@ -121,7 +121,7 @@ An Explain request's result kept in the browser, shown again when the same two m
 _Avoid_: cached answer, remembered answer, history
 
 **Reason**:
-What is kept of a fresh answer for later moves of the same game line: its first sentence and the names of its verified concepts. The explainer gets the reasons of earlier moves so that it does not repeat them.
+What is kept of a fresh answer for later moves of the same game line: its opening sentences and the names of its verified concepts. The explainer gets the reasons of earlier moves so that it does not repeat them.
 _Avoid_: recent reason (that is the sheet field), summary
 
 **Build ahead**:
@@ -145,20 +145,28 @@ _Avoid_: puzzle, training, guess
 ## Prompt
 
 **Sheet legend**:
-The part of the explainer prompt that says what each fact sheet field and label means.
+What each fact sheet field and label means, as the judge is told. The explainer prompt has a short version of its own, for the facts the writer gets.
 _Avoid_: glossary, field guide
 
 **Rules**:
-The numbered instructions on how the explainer must write its answer.
+The instructions on how the explainer must write its answer.
 _Avoid_: guidelines, style rules
 
 **Explainer prompt**:
-The sheet legend plus the rules the model gets.
+What the facts mean, the rules, and the board checks to send with the text.
 _Avoid_: SYSTEM, system prompt
 
 **Rule check**:
 A mechanical test of one answer against one rule, with no LLM involved.
 _Avoid_: problem, lint
+
+**Standing**:
+Who stands better in a position and by how much, in words that code picks from the engine's eval ("your opponent is clearly better"). The explainer uses these words and no size of its own.
+_Avoid_: eval (that is the number), edge
+
+**Repair**:
+The one extra call that sends a text back to its writer with what the board checks found wrong in it. Most texts need none.
+_Avoid_: retry, second draft
 
 ## Evaluation
 

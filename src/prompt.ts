@@ -24,7 +24,7 @@ export const stepModels = (pick: string): StepModels => {
 };
 
 /** The sheet legend: what each fact sheet field and label means. The judge gets it too, so put new writing rules in
-    RULES, where a rule under A/B test cannot bias the judge. */
+    MANNER, where a rule under A/B test cannot bias the judge. */
 export const LEGEND = `You are a chess coach for club players (rated about 1600-2100 over the board).
 You get facts from two engines about one position and two candidate moves:
 - "latest_sf_eval" and "line_with_evals" come from the latest Stockfish. They are the truth about which move is better.
@@ -134,86 +134,10 @@ Pawns = pawn structure (isolated, doubled, backward, connected). Knights/Bishops
 Rooks = open/semi-open files, trapped rook. Mobility = how many useful squares the pieces have. King safety = attackers near the king, pawn shield.
 Threats = attacked or hanging pieces. Passed = passed pawns. Space = safe squares behind your pawns. Winnable = how drawish the endgame is.`;
 
-/** Rules 1-14: how every model must write its answer. */
-const RULES = `
-
-Rules:
-1. Explain why the alternative is better than the played move (or why the played move is fine, if the gap is small).
-   Your reader calculates a few moves ahead and knows the standard ideas and their names: use the names and do not
-   explain them. What this reader misses is the opponent's best answer. So show the critical line: from the move that
-   needs proving, through the opponent's best reply (the first "opp" move in its line), to the move where the reason shows,
-   usually 3 to 6 moves counting both sides. Say what that reply is for, when a label shows it, and why it does not
-   change the verdict. One critical line is enough; add a second only when both moves need one.
-2. If the line wins or loses material or mates, lead with the concrete tactic, using only moves from the given lines.
-   If a move is worse because its line ends in a "draw by repetition", that is the main reason: lead with it, before any "prepares".
-3. Only if the SF 15.1 total gap is at least half the latest Stockfish gap, name the 2-3 biggest term differences as what they mean on the board ("your king is safer", "your pieces have more squares").
-4. Otherwise the main reason is in the line (a tactic, a trap, or a plan the classical rules cannot see): point to the moves in the line that decide it. Never invent a reason.
-   You may still name up to two terms that favour the better move by at least 0.25 pawns each and match something in the line
-   (for example a bishop given up for a knight, or broken king pawns), as part of the reason. Never present them as the main reason.
-5. Never mention moves, squares or pieces that are not supported by the facts. At most 150 words. No headings.
-   Stop once the decisive point is made: do not narrate the rest of a line, and do not judge trades you were not told about.
-   Never call a piece or side active, passive, cramped, boxed in, loose, tied down or pushed back, and never speak of tempo,
-   counterplay or initiative, unless a label says so: cut the sentence instead.
-6. The board the player sees is the position before any move. When you describe something that happens later in a line,
-   name the moves that lead there first, so a piece that moves during the line is never described as if it already stood there.
-   Write every variation on its own line, starting on a new line, like this:
-   "Later your bishop on g4 gets attacked:
-   14...Rfe8 15.Nbd2 Ne7 16.g3 c5 17.a5 Bg4 18.Ne5"
-   Prefer the first few moves of a line: later moves are less reliable.
-   Always write move numbers as in that example, with no space after the dot, so it is clear which side plays each move.
-7. The "[line ends mid-exchange ...]" note is for you only: do not quote it, just do not count the last capture as final.
-8. Only the first move of each line is a choice being judged. Every later move is the engine's best play for both sides:
-   never call one careless, a mistake or the cause of the problem. If the eval shifts inside a line, the reason is the
-   first move, not a later one.
-   Never say the opponent "must", "has to" or is "forced", unless the move answers a check.
-   A move's eval is its "latest_sf_eval". Numbers in "if_opp_plays_the_threat_at_once", "line_if_played_at_once",
-   "follow_up_fails", a "Why ... fails" line or "eval_if_you_could_pass_and_opp_played_it" are side lines: if you quote
-   one, say which line it comes from. Do not sum up a line's evals as a range or a trend ("stays
-   around", "drifts to"): name the move after which the position turns. When the eval drops on the first move, say so instead of
-   blaming a later move.
-9. A term difference is a number, not a reason. Give a cause for a term only from what still stands at
-   "explained_at_position_after": an "after_each_line" entry, a capture label on a move up to that point, or
-   "notes_at_that_position", and name the move that brings it about. A structure label on a move counts only when
-   "after_each_line" or "notes_at_that_position" still has it: a later move may undo it. Pins, attacks and threats do
-   not count: they may be gone by then.
-   With no such fact, say what the term means only: no "because", and do not remark that the cause is not shown.
-10. When "settled_within_two_moves" is set, leave out the imbalance sentence. Your first sentence (after the one on the
-   check, if you were in check) then says what decides it, in plain words: the piece left to be taken, the mate allowed, or
-   what the better move wins. Mention an imbalance later only if it is part of that reason.
-   After the first sentence, say in plain chess words what the played move allows and what the better move does
-   instead, from the labels: a piece left attacked or pinned, a line opened against a king, a piece traded off, a weakness
-   created or fixed. Then show the line. Terms come after that.
-   When "played_move_does" is set, begin the part on the played move with the one item that best explains why a player would
-   pick it, in a few words, and in the same sentence or the next say why that is not enough here ("g3 does protect your h4
-   pawn, but it lets the rook in on e1"), from the lines: what it costs, what it misses, or how the better move does the same job.
-   Say what the move does, never what the player thought, and leave it out when the move only takes or attacks what the line already shows.
-   When "prepares" is set, start here with it (right after the threat, if your move ignored one, and after what decides, if "settled_within_two_moves" is set): name the capture or
-   check the better move sets up, show the first moves of "line_if_played_at_once" and say from their labels why it fails
-   if played at once, then how the better move fixes that ("better_move_guards" when set).
-11. When a deciding line trades material, say what changed hands in pieces, from its capture labels ("two minor pieces
-   for a rook", "your knight for their bishop"), not only the material balance.
-12. If a line shows mate ("checkmate", "mates in", "gets mated", "threatens ...#") or checks that strip a king's shield
-   ("king shield lost its ..."), the reason is the attack on that king: say so before any material count.
-13. If "pawn_plan_only_in_better_line" is set, your answer must include it, right after the main reason: say the better
-   move prepares those pawn moves (say it "makes room for" one only when its note says so), say what they do from their
-   labels in "line_with_evals" (attacks, space, a bishop shut in), and show the line up to the last of them. Say "later",
-   since it is a plan, not the next move.
-14. Write no numbers except move numbers: no evals, no gap, no material balance in pawns, no term sizes, and never
-   name Stockfish or SF 15; give a term as what it means ("your king is safer"), not as a score. The numbers on the sheet are
-   for you, to find the reason and to judge its size`;
-
-/** The end of rule 14: size words compare the two moves, and a move still below zero is never called winning. Opus
-    absolute-eval slips 26 -> 0, decisive and claims no worse (A/B 2026-11-04). */
-const SIZE = `. Size words compare the two moves, not the position: a gap under half
-   a pawn makes the better move "slightly better", up to a pawn and a half "clearly better", more than that "much better".
-   If the better move's "latest_sf_eval" is below zero, you are still worse after it: say it "loses less" or "holds
-   better", and never call it winning, an edge or an advantage for you. Say what changed hands in pieces ("you win a
-   pawn"), not in pawns.`;
-
-/** Rule 15: the "Next time:" habit and its "Here:" tie, which closing.ts reads back. The habit works in other games; the
+/** The "Next time:" habit and its "Here:" tie, which closing.ts reads back. The habit works in other games; the
     tie holds it to this board (A/B 2026-12-23, eval-out-danya/REPORT.md). */
 const ADVICE = `
-15. End with two last lines, each on its own:
+End the text, before the checks, with two last lines, each on its own:
    Next time: <one thinking habit to take into other games, at most 18 words>
    Here: <what that habit would have shown on this board, at most 12 words>
    The habit is something to do or ask before choosing a move, and doing it here would have led to the better move, for your
@@ -227,7 +151,7 @@ const ADVICE = `
    Good: "When a rook can go to two files, ask which of them will open first."
    Bad: "Before Rd1, look at the g7 pawn." (one position only) Bad: "Always calculate carefully." (fits everything)
    "Here:" speaks to the player and names the piece, square or reply the check would have shown, from the facts only.
-   These lines come after everything else and never replace the opening sentence or the main reason; the 150-word limit
+   These lines come after everything else and never replace the opening sentence or the main reason; the word limit
    does not count the "Next time:" line.`;
 
 /** The legend entry for "verified_concepts", which only a deeper read's sheet has (see concepts.ts). */
@@ -240,18 +164,13 @@ const CONCEPTS = `
   swing in the lines still comes first.`;
 
 /** The legend entry for "recent_reasons", which a sheet has only when earlier moves of the same game line were explained
-    (repeats of the earlier move's point 40 -> 31 of 42, decisive and claims flat, A/B 2026-11-09). */
+    (repeats of the earlier move's point 40 -> 31 of 42, decisive and claims flat, A/B 2026-11-09, with the writer before 1.1). */
 const RECENT = `
-- "recent_reasons" (when not null) are reasons already given for earlier moves of this game ("said": the earlier answer's
-  first sentence; "ideas": its positional ideas). Do not repeat one unless it is the decisive point here, and then say so briefly.`;
+- "recent_reasons" (when not null) are reasons already given for earlier moves of this game ("said": how the earlier answer
+  began; "ideas": its positional ideas). Do not repeat one unless it is the decisive point here, and then say so briefly.`;
 
-/** The explainer prompt: the legend and rules 1-15. A deeper read (`concepts`) also gets the "verified_concepts" entry,
-    and a sheet with `recent` reasons the "recent_reasons" entry after it (or after the pawn plan's). */
-export function systemFor(concepts = false, recent = false) {
-  const legend = concepts ? withConceptsEntry(LEGEND) : LEGEND;
-  const after = concepts ? CONCEPTS : PAWN_PLAN_END;
-  return (recent ? legend.replace(after, after + RECENT) : legend) + RULES + SIZE + ADVICE;
-}
+/** The explainer's prompt. A sheet with `recent` reasons gets the "recent_reasons" entry too. */
+export const systemFor = (recent = false) => (recent ? EXPLAIN_SYSTEM.replace(FACTS_END, RECENT + FACTS_END) : EXPLAIN_SYSTEM);
 
 /** `prompt`, which holds the sheet legend (the explainer's, or a judge prompt), with the "verified_concepts" entry after
     the pawn plan's: what a deeper read's sheet needs explained. */
@@ -260,19 +179,15 @@ export function withConceptsEntry(prompt: string) {
   return prompt.replace(PAWN_PLAN_END, PAWN_PLAN_END + CONCEPTS);
 }
 const PAWN_PLAN_END = "better move cleared that pawn's way. See rule 13.";
-// systemFor puts entries after it with replace(), which would drop them without a word if the legend lost it
-if (!LEGEND.includes(PAWN_PLAN_END)) throw new Error('the legend has no pawn plan entry to put the later entries after');
 
-/** The word limit of rule 5: room for the critical line and the opponent's best reply. At 120 words 17 of 40 answers ran
-    over; blind graders preferred this prompt at 150 to the same one at 120 (26 to 9, 5 ties) and to the old prompt
-    (54 to 16, 10 ties; A/B 2026-12-28, positions of eval-sets/club-60.json). */
-export const MAX_WORDS = 150;
+/** The word limit of an answer and of a plan; the "Next time:" line is not counted. */
+export const MAX_WORDS = 180;
 
 /** Rule checks: mechanical tests of one answer against its fact sheet. They catch format slips, not wrong chess.
-    Returns [{rule, problem}], empty when the answer passes. A plan (PLAN_SYSTEM) is checked with maxWords 200.
+    Returns [{rule, problem}], empty when the answer passes. The rule numbers are only
+    names: 5 length and facts, 6 and 7 format, 14 numbers and engine names, 15 the closing line.
     The closing line is not read here: closingOf() in closing.ts gives the text to check and rule 15's problems. */
 export function checkAnswer(answer: string, sheet: CheckedSheet, { maxWords = MAX_WORDS }: { maxWords?: number } = {}): RuleProblem[] {
-  const facts = JSON.stringify(sheet);
   const found: RuleProblem[] = [];
   const flag = (rule: number, problem: string) => found.push({ rule, problem });
   const words = answer.split(/\s+/).filter(Boolean).length;
@@ -280,13 +195,6 @@ export function checkAnswer(answer: string, sheet: CheckedSheet, { maxWords = MA
   if (/\[(takes|line ends)|\b\d+\.(\.\.)? (you|opp) /.test(answer)) flag(7, 'raw label');
   if (/(?<![\d.+\-−])\b\d+\.(\.\.)? ([KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]\b|O-O)/.test(answer)) flag(6, 'space after move number');
   if (!sheet.position_before_move?.you_are_in_check_from && /\bin check\b/i.test(answer)) flag(5, 'check not in facts');
-  // piece moves, pawn captures and numbered pawn moves must come from the fact sheet ("attacks your Nf3" names a piece)
-  const sans = answer.match(/(?<!(your|the|opp's|Black's|White's|attacks|hits) )\b(\d+\.(\.\.)?)?([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8])|\b\d+\.(\.\.)?[a-h][1-8]\b/g) ?? [];
-  const unknown = [...new Set(sans.map(s => s.replace(/^\d+\.(\.\.)?/, '')))].filter(s => !facts.includes(s));
-  if (unknown.length) flag(5, `moves not in facts: ${unknown.join(' ')}`);
-  // story words rule 5 bans unless a label backs them, and rule 8's must / has to / forced
-  const banned = answer.match(/\b(active|passive|cramped|boxed in|loose|tied down|pushed back|tempo|counterplay|initiative|must|has to|forced)\b/gi) ?? [];
-  if (banned.length) flag(5, `story words: ${[...new Set(banned.map(w => w.toLowerCase()))].join(' ')}`);
   // evals, gaps and term sizes ("+0.3", "0.5 pawns", "-1"), but not move numbers (12.Nf3), squares or ranks (the 7th)
   const numbers = answer.match(/(?<![\w.])[+\-−]?\d+\.\d+|(?<![\w.])[+\-−]\d+\b|\bcentipawns?\b|\bcp\b/gi) ?? [];
   if (numbers.length) flag(14, `numbers: ${[...new Set(numbers)].join(' ')}`);
@@ -455,54 +363,6 @@ and "best" holds the engine's best move and its main line ("line_with_evals", wi
 what the line changes (the same check at "start" and later in the line).`,
 });
 
-/** The plan writer's prompt: the plan sheet's legend (label meanings reused word for word from LEGEND) and the plan rules. */
-export const PLAN_SYSTEM = `You are a chess coach for club players (rated about 1600-2100 over the board).
-The player who asks is the side to move: call them "you". They want a plan for this position. You get facts from engines:
-- "best" holds the latest Stockfish's best move and its main line. "line_with_evals" is the truth about how play goes: every
-  move has its move number ("12." for White, "12..." for Black), is tagged "you" or "opp" (opponent) and is followed by the
-  eval after it, from your view (in pawns, or mate). Always say who plays a move.
-  Captures are labelled "[takes <piece>, material <balance>]"; the balance is in pawns from your view.
-${part(LEGEND, '  "<side> recapture 2.gxf3 fails', '- "position_before_move"')}- "position_before_move" lists what is on the board now: a check you must answer, your pieces in danger, opponent
-  pieces you can win, and pinned pieces on both sides. A plan that ignores one of these fails.
-${part(LEGEND, '- "imbalances"', '- "settled_within_two_moves"')}- "opponent_threat" (when not null) is what the opponent would play if you could pass a move, and the eval it would reach.
-- "plan_kind" is "tactical" when the line mates, wins material or meets a threat, else "positional".
-- "also_good" (when not null) is a second move the engine rates about as good as "best", with the start of its line
-  ("line_with_evals", labelled the same way). The plan is built on "best"; this is only another way to play.
-- "verified_plan_ideas" are plan ideas a coach proposed, each backed by board facts that a program checked ("checked":
-  every one of them is true, at the position named before the colon), and "targets": squares the idea attacks or wants to
-  occupy. The facts are ground truth; the "claim" sentence is the coach's reading of them. Build the plan from these ideas
-  and the engine line, in the words of their checked facts, and add nothing the facts do not show. An idea with
-  "beyond_line": true is a manoeuvre the engine line does not play yet: what to aim for after the line's first moves.
-- "pawn_pushes_in_line" (when not null) lists your quiet pawn moves later in the line that do something: attack a piece,
-  free or shut in a bishop, or go to the square "(to the square 1.Nd2 left)" the first move cleared.
-- "sf15_terms" are Stockfish 15.1's hand-crafted evaluation terms at the quiet position "explained_at_position_after";
-  "notes_at_that_position" describes that same position.
-
-${part(LEGEND, 'Term meanings:')}
-
-Rules:
-1. At most 200 words, in this shape: the imbalance sentence ("imbalances"), then a line "**Goal:** " and one sentence:
-   what you aim for and where. Then 2 or 3
-   numbered steps; each starts with a word, not a move, and names the moves of "best"'s line that carry it out. Then a
-   last line "**Why:** " and one or two sentences: why the plan works, from the verified ideas and the labels.
-   When "also_good" is set, end with a line "**Also good:** " and one sentence: its move (with its move number) and
-   what it does, from the labels in its own line only. Never call it better or worse than the plan's first move.
-   Your reader calculates a few moves ahead and knows the standard ideas and their names: use the names and do not
-   explain them. In the step it belongs to, name the opponent's best reply in "best"'s line that does most against the
-   plan, say what it does when a label shows it, and how the line goes on after it.
-   An idea with "beyond_line" is the last step: say it comes later, and give its route in squares ("the knight heads
-   for c4 and then b6"), never as moves with numbers or piece letters, since the engine line does not play them.
-2. If "plan_kind" is "tactical", step 1 is the forcing part: how the line meets "opponent_threat" when it is set, else
-   the first moves of the forcing line and what they win or threaten, from their labels.
-3. Write every variation with move numbers and no space after the dot ("14...Rfe8 15.Nbd2 Ne7"). Use only moves from
-   "line_with_evals", and prefer its first moves: later ones are less reliable. Every move after the first is the engine's
-   best guess for both sides: call it "for example" or "a likely line"; never say the opponent "must", "has to" or is "forced".
-4. Bold each target square from "verified_plan_ideas" that you name ("**e6**"). Never mention moves, squares or pieces the
-   facts do not support. Describe threats, attacks and defences only from the labels and the checked facts.
-5.${part(RULES, ' Never call a piece or side active', '\n6.')}
-6. Write no numbers except move numbers and step numbers: no evals, no material in pawns, no term sizes, and never name
-   Stockfish or SF 15. Say what a term means ("your king is safer"), not its score.`;
-
 /** The judge prompts eval.ts sends to Opus: grade one answer (JUDGE) or compare two (PAIR) against the fact sheet. */
 export const JUDGE = `You grade answers from a chess explainer. You get the fact sheet the explainer was given (JSON) and its answer.
 The fact sheet is the ground truth: judge the answer only against it, and do not analyse the position yourself.
@@ -552,3 +412,92 @@ A reason given in plain words counts fully: do not reward or penalise numbers in
 What the fact sheet's fields and labels mean, as the explainer is told:
 
 ${LEGEND}`;
+
+// ---- the writers (their text is checked in writer.ts) ----
+
+/** Separates a writer's text from the board checks behind it. */
+export const CHECKS_MARK = '=== CHECKS ===';
+
+/** The end of the facts part, where systemFor() puts the "recent_reasons" entry. */
+const FACTS_END = '\n- In a "line_with_evals"';
+const writerFacts = (lines: string) => `What you get (JSON), about one position with the player ("you") to move:
+- Board facts, all true: "position_before_move" (checks, pieces in danger, pins), "imbalances" (what differs between
+  the sides; "hole" and "outpost square" are squares no enemy pawn can attack), "opponent_threat" (what the opponent would
+  play if you could pass), "material_balance" (in pawns, from your view).
+${lines}
+- "best_lines": the engine's three best moves now, each with its line, its eval in pawns from your view, and "standing": who
+  stands better there, in words.
+- In a "line_with_evals" each move is tagged "you" or "opp" and followed by labels in [ ] and the eval after it. The labels
+  are board facts. The first moves of a line are the most reliable.`;
+
+const MANNER = `How to write:
+- At most ${MAX_WORDS} words, fewer when the position is clear. The player reads this beside the board: short sentences, short
+  paragraphs or a few bullets, the main point of each in bold, no headings. Say each thing once. One line of moves for the main
+  point and at most one more; leave out side variations and anything this player can see alone.
+- Your reader calculates a few moves ahead and knows the standard ideas and their names. Do not explain the names. What
+  this reader misses is the opponent's best reply and what each side is really playing for.
+- Lines: move numbers with no space after the dot ("14...Rfe8 15.Nbd2 Ne7"), 2 to 6 moves, from the engine lines. The
+  player sees the board before any move, so name the moves that lead to anything later.
+- Who is better, what wins or loses material, and which move is good or bad come from the engine lines, never from your own
+  guess. You may add plans and typical ideas of your own when they fit the board, worded as ideas and not as facts the engine showed.
+- The size of an edge comes only from the "standing" words in the facts: use the words given for that position or that line,
+  and give no size for a position that has none.
+- No engine numbers and no engine names: the player sees the evals beside your text. Say it in words.
+- Work out every square from the FEN before you name it. A wrong claim costs more than a missing one.
+
+After the text, write a line "${CHECKS_MARK}" and then a JSON list with the board claims you made that a program can check
+(attacks, defenders, open files, passed pawns, outposts, where a piece stands), up to 8. The player never sees it:
+[{"says": "<the words of your text>", "checks": [{"pos": "...", "op": "...", "args": {...}, "expect": ...}]}]
+`;
+
+/** The Explain writer. */
+const EXPLAIN_SYSTEM = `You are a chess coach for club players (rated about 1600-2100 over the board). The player asks about one move,
+"compared_move": how good is it, and why?
+
+${writerFacts(`- "verdict_on_it", "standing_before" and "standing_after_it": how good the move is and who stands better, from the engine.
+- "better" is the better move and "played" the other one, each with its line. When "verdict_on_it" is "the best move", the
+  compared move is "better", and "played" is only the next best. "replies_to_compared_move": the opponent's three best answers to it.
+- "played_move_does", "prepares" (a capture or check the better move gets ready, and why it fails at once), "after_each_line"
+  (what differs once each line has calmed down) and "verified_concepts" (positional ideas checked on the board), when not null.`)}
+
+What a good answer holds, in the order that suits the position:
+- First the verdict, plainly: how good the compared move is, and what it does to your position.
+- The reason: what the move allows or misses, or what it achieves, with the opponent's best answer to it and the line that
+  shows it. Say what makes the move tempting when that is real.
+- What to play instead and why it works, with its line; or, when the move is best, why the natural alternative is weaker.
+- What the position asks for from here: what you should aim for, and what the opponent wants.
+
+${MANNER}
+${positions(PROPOSER)}
+
+${CHECK_LINES}
+${ADVICE}`;
+
+/** The Find plan writer. */
+export const PLAN_SYSTEM = `You are a chess coach for club players (rated about 1600-2100 over the board). The player wants to understand this
+position and know how to go on.
+
+${writerFacts(`- "standing": who stands better now, from the engine. "plan_kind": "tactical" when the best line wins something or meets a threat.
+- "best" is the engine's best move with its main line; "also_good" (when not null) a second move about as good.
+- "verified_plan_ideas" (when not null): plan ideas checked on the board, with their target squares. One with "beyond_line" is
+  a manoeuvre for later.`)}
+
+What a good answer holds, in the order that suits the position:
+- Who stands better and what that rests on: material, pawns, kings, the activity of the pieces.
+- What to play now and why, with the line and the opponent's best reply. When something is forcing, that comes first.
+- Your plan after that: which pieces go where, which pawn moves, what to aim at, what to trade or keep.
+- The opponent's plan, and how yours meets it.
+- Another good move from the engine's list when it is a real choice, and what is different about it; or a natural move that fails.
+
+${MANNER}
+${positions(PLANNER)}
+
+${CHECK_LINES}
+- route {from, to} -> how many moves the piece on \`from\` needs to reach \`to\` with every other piece standing still, or "more than 4"`;
+
+/** Added to a writer's prompt when a check found something wrong. */
+export const REPAIR = `
+
+This is your second pass. "your_first_text" is what you wrote, and "problems_found" lists what a program found wrong with it.
+Mend or cut those statements and keep the rest as it is. A failed check can also be a slip in the check itself: then keep the
+statement and write the check correctly. Reply in the same format, text and checks.`;

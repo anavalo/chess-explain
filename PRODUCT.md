@@ -27,9 +27,10 @@ For the club player, not the beginner. Public text says so early: the rating ran
 board), and positional ideas by name, without explaining them. It does not say that other apps are for beginners:
 of the store pages read on 2026-12-29, most name no level and a few name beginners or club players.
 
-Every sentence in an answer is backed by engine facts computed on the user's machine. The explainer is
-forbidden from inventing moves or squares that are not on the fact sheet, and positional ideas are run
-as checks on the board and thrown away when a check does not hold. When the two moves are about as
+Who is better, how bad a move is and what wins or loses come from engine facts computed on the user's machine.
+The explainer may add typical plans of its own, worded as ideas. It sends the board checks behind its claims; the
+extension runs them and plays through every line in the text, and sends a text with a fault back once. Positional ideas
+are run as checks too and thrown away when a check does not hold. When the two moves are about as
 good, the product says so instead of manufacturing a reason. There is no server of ours.
 
 ## Operating Context
@@ -107,7 +108,7 @@ Other product facts:
 
 ## Product Principles
 
-1. **Facts before words.** Nothing appears in an answer that the engines did not establish.
+1. **Facts before words.** No verdict, evaluation or line in an answer goes against the engines.
 2. **Honest about limits.** "Either move is fine" and a refusal are valid answers.
 3. **Nothing of ours in the middle.** The user's browser, their key, their lichess board.
 4. **The board is the workspace.** The panel sits beside lichess and drives it. It does not replace it.

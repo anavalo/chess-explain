@@ -3,7 +3,7 @@
 // time:", a thinking habit, with its own "Here:" tie: rule 15 in prompt.ts), and a plan has no closing line.
 // closed() is a written text with its closing line; closingOf() reads a closed text back for the rule checks.
 import { DECLINED } from './explain.ts';
-import { claimsIn, verify } from './concepts.ts';
+import { claimsIn, verify, withoutTop } from './concepts.ts';
 import { PICKER, PLAN_PICKER } from './prompt.ts';
 import { RULE_POOL } from './rules.ts';
 import type { Llm, OnText } from './explain.ts';
@@ -56,7 +56,7 @@ export async function closed(write: (onText: OnText | undefined) => Promise<stri
     reads this format. */
 async function ruleLine(sheet: DeepSheet | PlanSheet, llm: Llm, model: string, prompt: string): Promise<string | null> {
   try {
-    const picks = (claimsIn<RulePick>(await llm(prompt, sheet, model)) ?? [])
+    const picks = (claimsIn<RulePick>(await llm(prompt, withoutTop(sheet), model)) ?? [])
       .filter(c => RULES.has(c.rule) && count(c.here) >= 1 && count(c.here) <= TIE);
     const held = verify(sheet, picks).filter(c => c.verified);
     const pick = held.find(c => c.kind === 'follows') ?? held.find(c => c.kind === 'bent');

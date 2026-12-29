@@ -48,7 +48,7 @@ browser for Anthropic or OpenRouter (the explanation) and lichess (the fair-play
 Club players, rated about 1600 to 2100 over the board. You already know what an outpost, a bad bishop and a
 minority attack are. What you want to know is why this quiet rook move is better than your quiet rook move.
 
-So the answers use the vocabulary and do not teach it. They spend their 150 words on the critical line, the
+So the answers use the vocabulary and do not teach it. They spend their 180 words on the critical line, the
 opponent's best reply and the positional reason: a square no pawn can cover any more, a bishop shut in by its own
 pawns, the pawn break the position is waiting for. In 31 named pawn structures, from the Carlsbad to the Hedgehog, the
 Plan tab lists your side's usual plans.
@@ -66,13 +66,18 @@ sophisticated.
    do if I passed?"). When the better move is a quiet one that sets up
    a capture, it also plays that capture right away, and the follow-up the capture is for, to show why
    it has to wait.
+   It also collects the three best moves of the position and the three best replies to the move you ask about, so
+   the answer can say what else was playable and what your opponent does next.
 3. **Stockfish 15's classical evaluation terms** (mobility, king safety, pawn structure, ...) are
-   compared a few moves into each line, for the positional part of the answer. Modern Stockfish
+   compared a few moves into each line, to find the positional ideas and the rule of thumb below. Modern Stockfish
    evaluates with a neural network, which is brilliant and completely unable to explain itself, so the
    old hand-written terms are brought back to do the explaining. They are rescaled to match Stockfish
    15.1's values.
-4. **Claude** (Opus 5.6 by default; the settings offer Fable 5.2 too, and with an OpenRouter key a model that OpenRouter picks) turns that fact sheet into a short explanation. The prompt forbids it from
-   inventing moves or squares that are not in the facts. Chess commentary is a field with a long
+4. **Claude** (Opus 5.6 by default; the settings offer Fable 5.2 too, and with an OpenRouter key a model that OpenRouter picks) turns those facts into a short explanation. It is free to say what matters most and to add
+   typical plans, but how bad the move is and who stands better are put in words by code, from the engine's numbers. It
+   also lists the board checks behind its claims. The extension runs them, and plays through every line of moves in the
+   text. If something does not hold, the model gets one chance to correct the answer; a sentence with a line that
+   still cannot be played is cut. Chess commentary is a field with a long
    tradition of confident nonsense; we try not to add to it.
 
 In a game or study, the coach remembers the reasons it gave for the last few moves of that line (kept in this browser
@@ -117,8 +122,9 @@ Sometimes there is no blunder to explain, only a position and the question of wh
 2. The model proposes one to three plan ideas (a weak pawn to attack, a square for a
    knight, a file to take), each backed by board checks. The extension runs every check on the board
    and throws away any idea with a check that does not hold.
-3. The same model writes the plan from the ideas that passed: a goal, two or three steps with the
-   moves of the engine line that carry them out, and why it works.
+3. The writing model says who stands better, which move to play and why, and what both sides want next. It gets the
+   ideas that passed and the engine's three best moves, and its text is checked like an explanation. When no idea passes,
+   it goes by the engine's moves alone.
 4. A positional plan may end with a rule of thumb from the chess books, picked and checked as for an
    explanation: a `Rule:` line and a `Here:` line under the plan's reason. A tactical plan gets none, and no call.
 
@@ -186,9 +192,9 @@ goes to Claude Fable 5.2 (see below); the figures here are for Opus making both 
 heavy lifting for free on your own machine; the model only has to put a one-page fact sheet into words.
 
 At Anthropic's prices as of October 2026 ($4 per million input tokens, $20 per million output tokens), the
-call that writes the answer sends about 6,100 tokens, 4,300 of them the system prompt, and gets back about
-150. The call for the positional ideas sends about 2,300 and gets back about 270. That comes to about 4
-cents. The model's thinking comes on top and was not measured; each 1,000 thinking tokens adds about 2 cents
+call that writes the answer sends about 4,000 tokens, half of them the system prompt, and gets back about 700: the
+text and the board checks behind it. These two are estimates from the length of the text. The call for the positional ideas sends about 2,300 and gets back about 270. That comes to about 4 or 5
+cents. A text that fails a check is written once more, which was needed for 1 of 86 answers. The model's thinking comes on top and was not measured; each 1,000 thinking tokens adds about 2 cents
 to a call. So an explanation costs about 5 to 10 cents with positional depth, and about 3 to 6 without it.
 The call that picks the rule line comes on top: it sends the list of rules, about 6,000 tokens, and the fact
 sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before thinking, and less
@@ -215,8 +221,7 @@ asked to pick from the Claude Opus and GPT Sol families, and may pick an older v
 costs, and how good it is, was not measured. OpenRouter sets aside the price of the longest possible reply before each
 call, so on a small balance it can refuse one: the answer then comes without its rule of thumb, or not at all.
 
-The system prompt is cached for 5 minutes, so a second explanation within 5 minutes pays about 1.6 cents
-less for its input; the first pays about 0.4 cents more to write the cache. Asking about the same move
+The system prompts are cached for 5 minutes where they are long enough for that, so a second explanation within 5 minutes costs a little less. Asking about the same move
 again (the same position, the same two moves compared, the same depth, model and extension version) shows the
 saved answer, for free. A plan is two calls to the model: one for the ideas, one for the text. A positional plan
 has a third, which picks its rule of thumb.
@@ -231,7 +236,8 @@ The extension is TypeScript in `src/`, with no framework. `npm run build` bundle
 | `src/explain.ts`           | The core: engine I/O, the fact builder and the model call. Runs in the side panel and in Node. |
 | `src/request.ts`           | From a sheet to the answer or the plan, and the panel's requests: fair play, saved answers, the sheets built ahead. |
 | `src/features.ts`          | The pawn and piece features, the one table that words them as labels, and the imbalances built from them. |
-| `src/prompt.ts`            | The explainer prompt (sheet legend and rules), the concept proposer's prompt and the rule checks the eval runs on each answer. |
+| `src/prompt.ts`            | The writers' prompts, the sheet legend the judge gets, the concept proposer's prompt and the rule checks the eval runs on each answer. |
+| `src/writer.ts`            | The writer's call: the facts it gets, how bad a move is and who stands better in words, and the checks on its text. |
 | `src/concepts.ts`          | The deeper read: the board checks behind each positional idea the proposer suggests, and their wording on the fact sheet. |
 | `src/closing.ts`           | The closing line of an answer or a plan: the rule picker's call, the rule line it makes and where the line goes in the text. |
 | `src/rules.ts`             | The 231 book rules of thumb the rule line is picked from.                  |
@@ -267,7 +273,7 @@ OpenRouter's, such as `openrouter/auto`.
 
 ```sh
 node test.ts            # replays the recorded engine replies: about a second
-node test.ts --record   # runs the real engines and, if every test passes, rewrites test-engines.json: about three minutes
+node test.ts --record   # runs the real engines and, if every test passes, rewrites test-engines.json: about five to ten minutes
 npm run typecheck       # tsc, no output files
 ```
 
@@ -292,10 +298,10 @@ it before and after a change and diff the two folders. `--no-llm` writes the fac
 **Positional depth** switch does, and tells the judge what the checked ideas on a sheet mean; to compare a deep run
 with a plain one, judge both with `--deep`. `--facts DIR` reuses the fact sheets in `DIR`
 instead of running the engines, so a prompt or model change takes a minute or two instead of half an hour.
-`out-dir/summary.txt` lists the rule checks each answer fails: over 150 words, raw labels, a space after a move
-number, a check or move that is not in the fact sheet, story words, evals or other numbers, naming the engine, and a
+`out-dir/summary.txt` lists the rule checks each answer fails: over 180 words, raw labels, a space after a move
+number, evals or other numbers, naming the engine, and a
 "Next time:" line that is not last, runs over 18 words or names a square, and a "Here:" line over 12 words. The
-"Next time:" line and a rule's sentence do not count towards the 150 words.
+"Next time:" line and a rule's sentence do not count towards the 180 words.
 `--summary` re-checks
 an existing `out-dir` without a run. `--judge` (it needs an Anthropic key, as `--pair` does) also has Claude Opus grade each answer against its fact sheet:
 whether it finds the decisive point, which of its claims the facts do not support, and whether it invents a
@@ -305,7 +311,7 @@ second `--judge` only grades new answers. `--set FILE` runs a JSON list of `{id,
 of `eval-sets/quiet-132.json`; an entry with a `reference_reason` (a strong player's reason) also has the judge
 say whether the answer gives that reason. A position where the two moves are within 0.3 pawns gets the panel's
 plain "about as good" verdict, no LLM call, and is left out of the checks and the judge totals. Each run prints the judge totals, the median answer length and how
-many answers go over 150 words.
+many answers go over 180 words.
 
 ```sh
 node eval.ts --print explainer|judge|pair|picker|planner|plan|plan-picker [--model ID] [--set FILE] [--deep]

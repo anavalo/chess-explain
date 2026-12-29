@@ -8,9 +8,10 @@
 import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
 import { closed } from './closing.ts';
 import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
-import { MODEL, PLAN_SYSTEM, stepModels, systemFor } from './prompt.ts';
+import { MODEL, stepModels } from './prompt.ts';
 import { structureText } from './structures.ts';
-import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine } from './explain.ts';
+import { winChance, writeAnswer, writePlan } from './writer.ts';
+import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine, TopLines } from './explain.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
@@ -211,8 +212,7 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
   const sheet = facts; // the picker's, like the proposer's: no recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
   onStep('Asking the model');
-  const system = systemFor(!!facts.verified_concepts, !!facts.recent_reasons);
-  const text = await closed(hear => llm(system, facts, writer, hear), sheet, llm, ideas, onText);
+  const text = await closed(hear => writeAnswer(facts, llm, writer, hear), sheet, llm, ideas, onText);
   return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
 }
 
@@ -225,8 +225,6 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     about-equal verdict, where the panel offers Find plan for the position. structure: Find plan's second text, the usual
     plans in the position's pawn structure (markdown, see structureText), or null when it has no named one. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
-/** Lichess's win chance in percent for the side a sheet's `cp` is for (mate scores count as its 1000 cp cap). */
-const winChance = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp))));
 /** The compared move hands the opponent the better game: it costs at least 10 points of win chance, in a position not
     lost before it, and leaves the player under 45. On 300 club mistakes: 70% of them, and 1 of 300 other moves. */
 export const punishable = (before: number, after: number) =>
@@ -246,6 +244,14 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
   .flatMap(l => [l.line_with_evals, l.if_opp_plays_the_threat_at_once])
   .concat(prepares ? [prepares.line_if_played_at_once, prepares.follow_up_fails].filter(Boolean).join('\n') : undefined).filter((l): l is string => !!l);
 
+/** The writer's extra lines (see TopLines) as linkMoves reads a line, each from the request's position: '12. you Nf3 12... opp d5'. */
+const topAsLines = (fen: string, top?: TopLines): string[] => {
+  const pos = position(fen), first = pos.fullmoves * 2 + (pos.turn === 'white' ? 0 : 1);
+  const sans = (l: string) => l.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
+  return [...(top?.best_lines ?? []).map(l => sans(l.line)), ...(top?.replies_to_compared_move ?? []).map(l => [top!.compared_move!, ...sans(l.line)])]
+    .map(line => line.map((m, i) => `${(first + i) >> 1}.${(first + i) % 2 ? '..' : ''} ${i % 2 ? 'opp' : 'you'} ${m}`).join(' '));
+};
+
 const SHAPES_KEY = "On the board, here and along the lines: green arrows show what your pieces attack or guard, red ones your opponent's. A yellow circle marks a piece with no defender.";
 
 /** The Explain task. {fen, move, best, history} -> answer()'s {text, facts, concepts, read} plus its result. move: the move to
@@ -254,13 +260,14 @@ const SHAPES_KEY = "On the board, here and along the lines: green arrows show wh
     sheet is built, before any LLM call; `llm` and the other `opts` go to answer(). */
 export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, { onSheet = () => {}, sheet: build = (e, fen, move, best, history) => factSheet(e, fen, move, best, NODES, { history }), ...opts }: ExplainOptions = {}): Promise<Explained> {
   const sheet = await build(engines, req.fen, req.move, req.best, req.history);
-  onSheet(explainRows(sheet, req.move), explainLines(sheet));
+  const lines = [...explainLines(sheet), ...topAsLines(req.fen, 'top' in sheet ? sheet.top : undefined)];
+  onSheet(explainRows(sheet, req.move), lines);
   const a = await answer(sheet, llm, opts);
   return { ...a, result: {
     head: null,
     rows: explainRows(a.facts, req.move),
     text: a.text,
-    lines: explainLines(a.facts),
+    lines,
     // what the shapes on the board mean; a deeper read that added nothing says why
     note: a.shapes?.length ? SHAPES_KEY
       : a.read === undefined || a.concepts ? null
@@ -271,8 +278,8 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
 }
 
 /** The plan for a plan sheet, as answer() is for a fact sheet: the plan ideas of `model`'s ideas model (a pick, see
-    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. No idea held, or no idea list in the planner's
-    reply: throws, saying which, and the writer is never called. The text comes with its closing line (closed() in
+    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. When none held the writer goes by the engine's
+    lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closed() in
     closing.ts): beside the writer, the ideas model picks a rule line for a positional plan. Returns {text, facts,
     ideas}. The eval starts here from a saved sheet. */
 export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, onStep = () => {} }: PlanOptions = {}): Promise<PlanAnswer> {
@@ -281,10 +288,11 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
   const { also_good = null, ...rest } = sheet;
   const by = stepModels(model);
   const { facts: planned, ideas, read } = await withPlan(rest, llm, by.ideas);
-  if (!ideas) throw new Error(read ? 'No clear plan found here.' : 'Could not read the plan ideas in the reply.');
+  // no idea held is no reason to stop: the engine's lines carry the plan
+  if (!read) throw new Error('Could not read the plan ideas in the reply.');
   const facts = { ...planned, also_good };
   onStep('Asking the model');
-  return { text: await closed(() => llm(PLAN_SYSTEM, facts, by.writer), facts, llm, by.ideas), facts, ideas };
+  return { text: await closed(() => writePlan(facts, llm, by.writer), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are
@@ -297,7 +305,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { histor
     head: { label: `Plan for ${side_to_move}`, pill: plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
     rows: [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
     text: a.text,
-    lines: [best.line_with_evals, also_good?.line_with_evals].filter((l): l is string => !!l),
+    lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top)].filter((l): l is string => !!l),
     note: null,
     shapes: [[fen, planShapes(a.facts, a.ideas, a.text)]],
     structure: structureText(position(fen), best.line_with_evals),
@@ -341,10 +349,17 @@ function savedAnswers(storage: Store, version: string) {
   };
 }
 
-/** The first sentence of an answer: its first non-empty line, up to the first '.', '!' or '?' before a space or the end. */
-const firstSentence = (text: string) => {
-  const line = text.split('\n').map(l => l.trim()).find(Boolean) ?? '';
-  return line.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? line;
+/** What an answer gave as its reason: whole sentences of its first two paragraphs, up to about SAID words. The first
+    sentence alone says only how bad the move is. The closing line is not part of it. */
+const SAID = 60;
+const opening = (text: string) => {
+  const sentences = text.replace(/^\W*(?:Next time|Rule|Rule bent|Here):.*$/gm, '').trim().split(/\n\s*\n/).slice(0, 2).join(' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?]\**)\s+/);
+  let said = sentences[0];
+  for (const s of sentences.slice(1)) {
+    if (`${said} ${s}`.split(' ').length > SAID) break;
+    said += ` ${s}`;
+  }
+  return said;
 };
 
 /** `san`, played in `fen`, with its move number: '12. Nf3' for White, '12... Nf6' for Black. */
@@ -356,7 +371,7 @@ const moveLabel = (fen: string, san: string) => `${moveNo(position(fen))} ${san}
       prefix of it, oldest first, as {move, said, ideas}. Empty when the game is unknown or has none.
     - keep(game, path, move, a): keeps the reason of a fresh answer `a` (explainMove's {text, facts, concepts}) for the
       position at `path`, under the compared move `move` (SAN or UCI; the sheet's `played` is another move when `move`
-      is the better one): its first sentence and its verified concepts' names. Nothing for an unknown game, a decline
+      is the better one): its opening sentences and its verified concepts' names. Nothing for an unknown game, a decline
       or an about-equal verdict. */
 function gameReasons(storage: Store) {
   const all = async () => (await storage.get('reasons')).reasons ?? [];
@@ -369,7 +384,7 @@ function gameReasons(storage: Store) {
     async keep(game: string | null, path: string, move: string, { text, facts, concepts }: Pick<Answer, 'text' | 'facts' | 'concepts'>) {
       if (!game || !text || text === DECLINED || aboutEqual(facts)) return;
       const compared = san(position(facts.fen), sanToUci(facts.fen, [move])[0]);
-      const entry = { path, move: moveLabel(facts.fen, compared), said: firstSentence(text), ideas: (concepts ?? []).map(c => c.concept) };
+      const entry = { path, move: moveLabel(facts.fen, compared), said: opening(text), ideas: (concepts ?? []).map(c => c.concept) };
       const games = await all(), entries = games.find(([g]) => g === game)?.[1] ?? [];
       const kept = [...entries.filter(e => e.path !== path), entry].slice(-REASONS);
       await storage.set({ reasons: [...games.filter(([g]) => g !== game), [game, kept] satisfies [string, ReasonEntry[]]].slice(-GAMES) });

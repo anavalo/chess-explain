@@ -2,7 +2,7 @@
 // The lichess board's checks run the build script first: they test the text the bundle ships (see there).
 // The engines are replayed from test-engines.json, the UCI output recorded from the real WASM engines on one thread
 // (node-limited single-thread search is deterministic). A change that sends the engines a new command fails with
-// "not recorded": run with --record to search again with the real engines (about 3 minutes) and, if every test
+// "not recorded": run with --record to search again with the real engines (about 5 to 10 minutes) and, if every test
 // passes, rewrite the file.
 // usage: node test.ts [--record]
 import assert from 'node:assert/strict';
@@ -11,15 +11,16 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess, makeFen, makeUci, parseFen, parseSquare, parseUci } from './src/chessops.ts';
 import { nodeEngines } from './src/cli.ts';
 import {
-  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, trapped, moveDoes, settledAtOnce, onlyPutOff,
+  DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, linePlies, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, standing, trapped, moveDoes, settledAtOnce, onlyPutOff,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
 import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
-import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, MAX_WORDS, CHECKS_MARK, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
+import { badLines, moveGrade } from './src/writer.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
 import type { Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
@@ -60,9 +61,8 @@ assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 Nc6', ['1. you e4 (+0.3) 1... op
 // two lines may hold the same move: the later moves of its run say which one is meant (1.e4 e5 2.Nf3 fits only the first)
 assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 and 1...e5 2.Nc3, not 1...e5.', ['1. you e4 (+0.3) 1... opp e5 (+0.3) 2. you Nf3 (+0.3)', '1. you d4 (+0.3) 1... opp e5 (+0.3) 2. you Nc3 (+0.1)'])),
   ['1.e4: e4', 'e5: e4 e5', '2.Nf3: e4 e5 Nf3', '1...e5: d4 e5', '2.Nc3: d4 e5 Nc3']);
-// explainer prompt: the legend, then the rules with rule 15 and the two-move size words; the legend the judge sees holds no rules
-assert.ok(systemFor().startsWith(LEGEND) && systemFor().includes('Next time:'));
-assert.ok(systemFor().includes('"loses less"') && !systemFor().includes('more than that "winning"'));
+// the writers' prompts ask for the board checks after the text, and an answer for the "Next time:" line before them
+assert.ok([systemFor(), PLAN_SYSTEM].every(p => p.includes(CHECKS_MARK)) && systemFor().includes('Next time:') && !PLAN_SYSTEM.includes('Next time:'));
 assert.ok(!LEGEND.includes('\nRules:'));
 // the legend quotes every label kind's wording (it wraps lines, so match across whitespace); a sample is the placeholders
 const legend = LEGEND.replace(/\s+/g, ' ');
@@ -78,17 +78,14 @@ const sheet: CheckedSheet & { played: { line_with_evals: string } } = { played: 
 const failed = (answer: string) => { const { read, found } = closingOf(answer); return [...found, ...checkAnswer(read, sheet)].map(c => c.rule); };
 assert.deepEqual(failed('After 12.Nf3 Nc6 your rook reaches the 7th rank.\nNext time: before a knight move, ask what it stops guarding.\nHere: your knight on f3 leaves e5.'), []);
 assert.deepEqual(failed('12.Nf3 wins.\nNext time: ask what Nf3 gives up.'), [15]); // a habit names no square
-assert.deepEqual(failed('word '.repeat(151)), [5]);
-assert.deepEqual(checkAnswer('word '.repeat(180), sheet, { maxWords: 200 }), []); // a plan may run to 200 words
+assert.deepEqual(failed('word '.repeat(MAX_WORDS)), []);
+assert.deepEqual(failed('word '.repeat(MAX_WORDS + 1)), [5]);
 assert.deepEqual(failed('12. Nf3 wins.'), [6]);
 assert.deepEqual(failed('12.Nf3 [takes] wins.'), [7]);
-assert.deepEqual(failed('12.Qh5 wins.'), [5]);
-assert.deepEqual(failed('Your king is in check.'), [5]);
-assert.deepEqual(failed('White must take back.'), [5]);
+
 assert.deepEqual(failed('12.Nf3 keeps +0.3, half a pawn (0.5) or 30 cp better.'), [14]);
 assert.deepEqual(failed('Stockfish likes 12.Nf3.'), [14]);
-// the rule line in place of "Next time:": the pool's sentence is not the writer's (no story word or move check reads
-// it); its "Here:" tie is checked with the text, and flagged over 12 words
+// the rule line in place of "Next time:": the pool's sentence is not the writer's; its "Here:" tie is checked with the text, and flagged over 12 words
 assert.deepEqual(failed('After 12.Nf3 Nc6 your rook reaches the 7th rank.\nRule: we keep the initiative with Nbd7.\nHere: your rook on the 7th rank.'), []);
 assert.deepEqual(failed('12.Nf3 wins.\nRule bent: we trade.\nHere: your +0.3 edge.'), [14]);
 assert.deepEqual(failed(`12.Nf3 wins.\nRule: we trade.\nHere: ${'word '.repeat(13)}`), [15]);
@@ -102,11 +99,11 @@ assert.deepEqual(failed('Next time: ask.\nHere: your rook.\nThen play on.'), [15
 assert.deepEqual(failed(`Next time: ${'word '.repeat(19)}`), [15]);
 // both limits are met by a line at the limit: 18 words of advice (bold or not), a tie of 12
 assert.deepEqual(failed(`**Next time:** ${'word '.repeat(18)}`), []);
-assert.deepEqual(failed(`${'word '.repeat(148)}\nNext time: ${'word '.repeat(18)}\nHere: ask.`), []); // the habit is outside the 150 words
+assert.deepEqual(failed(`${'word '.repeat(MAX_WORDS - 2)}\nNext time: ${'word '.repeat(18)}\nHere: ask.`), []); // the habit is outside the word limit
 assert.deepEqual(failed(`12.Nf3 wins.\nRule: we trade.\nHere: ${'word '.repeat(12)}`), []);
 // a bent rule line's sentence is skipped too; a "Rule:" line with no "Here:" under it is the writer's own, and is read
 assert.deepEqual(failed('12.Nf3 wins.\nRule bent: we keep the initiative.\nHere: your rook.'), []);
-assert.deepEqual(failed('Rule: we keep the initiative.\nThen play on.'), [5]);
+assert.deepEqual(failed('Rule: we trade.\nThen +0.3.'), [14]);
 
 assert.deepEqual(sanToUci('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', ['O-O', 'O-O-O']), ['e1g1', 'e8c8']);
 
@@ -417,8 +414,8 @@ assert.deepEqual(pickInfos([multipv[0], multipv[1], multipv[5]]), multipv.slice(
 // deeper read: a claim survives only if every check holds; the survivors go in after the pawn plan, in words
 const cSheet = {
   fen: start, side_to_move: 'White', pawn_plan_only_in_better_line: null, latest_sf_gap: 0.5,
-  played: { line_with_evals: '1. you e4 (+0.30) 1... opp e5 (+0.30)', explained_fen: null },
-  alternative: { line_with_evals: '1. you d4 (+0.30) 1... opp d5 (+0.30)', explained_at_position_after: '1.d4 d5', explained_fen: 'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6 0 2' },
+  played: { move: 'e4', latest_sf_eval: '+0.30', cp: 30, line_with_evals: '1. you e4 (+0.30) 1... opp e5 (+0.30)', explained_fen: null },
+  alternative: { move: 'd4', latest_sf_eval: '+0.80', cp: 80, line_with_evals: '1. you d4 (+0.30) 1... opp d5 (+0.30)', explained_at_position_after: '1.d4 d5', explained_fen: 'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6 0 2' },
 } as FullFactSheet; // partial: only what the checks and prompts below read
 const claims: ConceptClaim[] = [
   { concept: 'centre', claim: 'd4 takes the centre.', checks: [
@@ -575,7 +572,7 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
 // Find plan's deeper read: best:N / best_leaf name the plan line's positions; an idea keeps only targets its checks name
 const pSheet = {
   fen: start, side_to_move: 'White', plan_kind: 'positional',
-  best: { move: 'e4', line_with_evals: '1. you e4 (+0.30) 1... opp e5 (+0.30) 2. you Nf3 (+0.30)', explained_at_position_after: '1.e4 e5 2.Nf3',
+  best: { move: 'e4', latest_sf_eval: '+0.30', line_with_evals: '1. you e4 (+0.30) 1... opp e5 (+0.30) 2. you Nf3 (+0.30)', explained_at_position_after: '1.e4 e5 2.Nf3',
     explained_fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2' },
   pawn_pushes_in_line: null,
 } as PlanFacts; // partial: only what the planner's checks and the closing line read
@@ -604,7 +601,7 @@ await planAnswer(pSheet, async (system, f, model) => (pCalls.push([system, model
 assert.deepEqual(pCalls, [[PLANNER, 'm1'], [PLAN_SYSTEM, 'm2'], [PLAN_PICKER, 'm1']]);
 assert.deepEqual([pa.text, pa.ideas, pa.facts.verified_plan_ideas], ['Play 1.e4.', pr.ideas, pr.ideas]);
 await assert.rejects(planAnswer(pSheet, async () => 'No plan.'), /Could not read the plan ideas in the reply/);
-await assert.rejects(planAnswer(pSheet, async () => '[]'), /No clear plan found here/);
+assert.deepEqual((await planAnswer(pSheet, async system => (system === PLAN_SYSTEM ? 'Play 1.e4.' : '[]'))).ideas, []); // no idea held: the engine's lines carry the plan
 // a plan's rule line: the picker gets the writer's sheet; the line is a block of its own, before the "Also good:" line
 // when the plan has one, else last. No list, a failing check or a picker that throws leaves the plan as written, a
 // decline stays a decline, and a tactical plan asks no picker
@@ -621,10 +618,10 @@ await assert.rejects(planAnswer(pSheet, async () => '[]'), /No clear plan found 
   const why = 'White has more space.\n\n**Goal:** the centre.\n\n1. Push with 1.e4.\n\n**Why:** the pawn takes **e5** from the knight.';
   assert.equal(await plan(why), `${why}\n\n${rule}`);
   assert.deepEqual(asked.map(([system]) => system), [PLANNER, PLAN_SYSTEM, PLAN_PICKER]);
-  assert.ok(asked[2][1] === asked[1][1] && 'verified_plan_ideas' in asked[2][1] && 'also_good' in asked[2][1]);
+  assert.ok('verified_plan_ideas' in asked[2][1] && 'also_good' in asked[2][1] && !('top' in asked[2][1]));
   assert.equal(await plan(`${why}\n\n**Also good:** 1.d4 takes the centre too.\n`), `${why}\n\n${rule}\n\n**Also good:** 1.d4 takes the centre too.`);
   assert.equal(await plan('Push.\nAlso good: 1.d4.'), `Push.\n\n${rule}\n\nAlso good: 1.d4.`);
-  for (const reply of [e4('empty'), 'No rule.', new Error('down')]) assert.equal(await plan(`${why}\n`, reply), `${why}\n`);
+  for (const reply of [e4('empty'), 'No rule.', new Error('down')]) assert.equal(await plan(`${why}\n`, reply), why);
   assert.equal(await plan(DECLINED), DECLINED);
   asked.length = 0;
   assert.equal(await plan(why, e4('white pawn'), { ...pSheet, plan_kind: 'tactical' }), why);
@@ -872,7 +869,7 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', c
     content: [{ type: 'text', text: seen.length === 1 ? JSON.stringify(claims) : 'Fine.' }] }))) as typeof fetch;
   const r = await answer(cSheet, llmWith('key'), { model: 'claude-opus-5-6', depth: true });
   assert.deepEqual([r.text, r.concepts!.length], ['Fine.', 1]);
-  assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor(true)), cached(PICKER)]);
+  assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor()), cached(PICKER)]);
 }
 // streaming: with onText the reply comes as server-sent events, cut here at awkward bytes (mid-line, mid-event, inside
 // a UTF-8 character). onText hears the text so far after each piece; thinking and the fallback block add none; the text
@@ -964,18 +961,10 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', c
   await refused(no('Provider returned error', 200), /^Error: OpenRouter API error 200: Provider returned error$/);
   await refused(() => new Response('data: {"error":{"code":502,"message":"Provider disconnected"}}\n\n'), /^Error: OpenRouter API error: Provider disconnected$/, () => {});
 }
-// the deeper read's prompt is the plain one plus the "verified_concepts" entry
-assert.ok(systemFor(true).includes('"verified_concepts"') && systemFor(true)
-  .replace(/\n- "verified_concepts"[^]*?swing in the lines still comes first\./, '') === systemFor());
-// recent reasons: their entry goes after the "verified_concepts" entry, or after the pawn plan's without it
+// recent reasons: their entry goes with the facts, and the rest of the prompt stays as it is
 {
-  const entry = `
-- "recent_reasons" (when not null) are reasons already given for earlier moves of this game ("said": the earlier answer's
-  first sentence; "ideas": its positional ideas). Do not repeat one unless it is the decisive point here, and then say so briefly.`;
-  const end = 'swing in the lines still comes first.', pawnEnd = "better move cleared that pawn's way. See rule 13.";
-  assert.equal(systemFor(true, true), systemFor(true).replace(end, end + entry));
-  assert.equal(systemFor(false, true), systemFor().replace(pawnEnd, pawnEnd + entry));
-  assert.equal(systemFor(true, false), systemFor(true));
+  const entry = systemFor(true).match(/\n- "recent_reasons"[^]*?say so briefly\./)![0];
+  assert.equal(systemFor(true).replace(entry, ''), systemFor());
 }
 // eval --deep gives both judges the same entry
 for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verified_concepts"'));
@@ -995,6 +984,50 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
   const live = uciEngine(l => queueMicrotask(() => live.onLine(l === 'isready' ? 'readyok' : l)));
   assert.deepEqual(await live.until(['isready'], l => l === 'readyok'), ['readyok']);
 }
+// the writer's words for a move and a position: lichess's own marks, and one step per size of edge, from either side
+assert.deepEqual([[0, -20], [0, -80], [0, -120], [0, -300], [900, 700]].map(([b, c]) => moveGrade(b, c)),
+  ['playable, but not the best', 'an inaccuracy', 'a mistake', 'a blunder', 'playable, but not the best']);
+assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['about equal', 'about equal', 'you are slightly better', 'your opponent is clearly better',
+  'you are much better', 'your opponent is winning', 'you are winning']);
+// a writer's extra line links a move no line with evals gives, and never takes one from them
+{
+  const own = '1. you e4 (+0.30) 1... opp e5 (+0.30) 2. you Nf3 (+0.30)', extra = '1. you d4 1... opp e5 2. you Nf3 2... opp e4';
+  assert.match(linkMoves('2.Nf3', [own, extra]), /data-line="e4 e5 Nf3"/);
+  assert.match(linkMoves('2.Nf3 e4', [own, extra]), /data-line="d4 e5 Nf3 e4"/);
+}
+// a variation must be playable from the position, from a line on the sheet or from an earlier variation of the text
+{
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', bad = (text: string) => badLines(text, start, [['e4', 'e5', 'Nf3']]).map(b => b.run);
+  assert.deepEqual(bad('Play **1.e4** e5 2.Nf3 Nc6, then 3.Bb5 or 3.Bc4! Bc5. Not 1.d4 d5, and 1...c5 meets 2.Nc3. The 7th rank, move 40.'), []);
+  assert.deepEqual(bad('After 1.e4 e5 2.Ke3 all falls; 1.e5 is no move, and 9.Nf3 comes from nowhere.'), ['1.e4 e5 2.Ke3', '1.e5', '9.Nf3']);
+}
+// the checks behind the text: held ones and the mark never reach the player, streamed or not; a failed one, or a
+// variation that cannot be played, sends the text back once, and a sentence still unplayable then is cut
+{
+  const check = (expect: string) => `\n${CHECKS_MARK}\n${JSON.stringify([{ says: 'king', checks: [{ pos: 'start', op: 'king_square', args: { side: 'white' }, expect }] }])}`;
+  const king = CHECKS.king_square.run(pos(cSheet.fen), { side: 'white' }) as string, no = pos(cSheet.fen).fullmoves;
+  const run = async (...replies: (string | Error)[]) => {
+    const sent: { your_first_text?: string; problems_found?: string[] }[] = [], heard: string[] = [];
+    const { text } = await answer(cSheet, async (system, f, model, onText) => {
+      if (system === PICKER) return '[]';
+      sent.push(f);
+      const reply = replies.shift()!;
+      if (reply instanceof Error) throw reply;
+      for (let i = 1; i <= reply.length; i++) onText?.(reply.slice(0, i));
+      return reply;
+    }, { onText: t => heard.push(t) });
+    assert.ok(heard.every(t => !t.includes('===')));
+    return { text, sent };
+  };
+  const good = await run(`Fine.${check(king)}`);
+  assert.deepEqual([good.text, good.sent.length], ['Fine.', 1]);
+  const mended = await run(`Bad.${check('a5')}`, `Good.${check(king)}`);
+  assert.deepEqual([mended.text, mended.sent.length, mended.sent[1].your_first_text], ['Good.', 2, 'Bad.']);
+  assert.match(mended.sent[1].problems_found![0], /^"king": king_square .* not "a5"$/);
+  const wild = `Stay calm. Then ${no + 30}.Nf3 wins. Good luck.`;
+  assert.equal((await run(wild, wild)).text, 'Stay calm. Good luck.');
+  for (const lost of [new Error('down'), '', DECLINED]) assert.equal((await run(`Kept.${check('a5')}`, lost)).text, 'Kept.');
+}
 // answer(): the reasons go last in the writer's facts only, with their legend entry; without any, nothing changes
 {
   for (const depth of [false, true]) {
@@ -1005,12 +1038,12 @@ for (const p of [JUDGE, PAIR]) assert.ok(withConceptsEntry(p).includes('"verifie
     await answer(cSheet, llm, { depth, recent: [] });
     const [w, plain] = depth ? [calls[1], calls[3]] : [calls[0], calls[1]];
     if (depth) assert.ok(!('recent_reasons' in calls[0][1]) && !('recent_reasons' in calls[2][1])); // the proposer's
-    assert.deepEqual(picked, [plain[1], plain[1]]); // the rule picker's: the writer's facts, without the reasons
+    assert.ok(picked.length === 2 && picked.every(f => !('recent_reasons' in f) && !('top' in f))); // the rule picker's: the sheet, without the reasons
     assert.deepEqual(Object.keys(w[1]), [...Object.keys(plain[1]), 'recent_reasons']);
     assert.deepEqual(w[1].recent_reasons, recent);
-    assert.equal(w[0], systemFor(depth, true));
-    assert.equal(plain[0], systemFor(depth));
-    assert.deepEqual(plain[1], depth ? (await withConcepts(cSheet, async () => JSON.stringify(claims))).facts : cSheet);
+    assert.equal(w[0], systemFor(true));
+    assert.equal(plain[0], systemFor());
+    assert.deepEqual(plain[1].verified_concepts, depth ? (await withConcepts(cSheet, async () => JSON.stringify(claims))).concepts : null);
   }
 }
 // the rule line, through answer(): a pool rule whose checks all hold, as "Rule:" / "Here:", a followed rule before a
@@ -1464,10 +1497,10 @@ for (const by of ['material', 'mate', null] as const) {
       assert.deepEqual([paid.length, paid[0], paid[2], paid[5]!.map(x => x.said), paid[6]!.map(x => x.said)], [7, null,
         [{ move: '1. e4', said: r(1), ideas: [] }, { move: '1... e5', said: r(2), ideas: [] }], [r(2), r(3), r(4), r(5)], [r(3), r(4), r(5), r(6)]]);
     }
-    // a reason is the answer's first sentence and its verified concepts' names. A position gets those of earlier moves of
+    // a reason is the answer's opening sentences and its verified concepts' names. A position gets those of earlier moves of
     // its line (strict path prefixes), oldest first: not its own, not a side line's, never another game's
     {
-      const texts = ['\n  **Nf3** keeps the e5 pawn. It also develops!\nNext time: x.', 'After 12.Nf3 you win! Then', 'No full stop', 'A side line.', 'Fourth.', 'Again.'];
+      const texts = ['\n  **Nf3** keeps the e5 pawn. It also develops!\nNext time: x.', 'After 1...e5 you win! Then', 'No full stop', 'A side line.', 'Fourth.', 'Again.'];
       const ask = (b: BoardPosition, more?: ExplainAsk) => explain(b, { model: 'said', ...more });
       reply = () => texts.shift()!;
       proposer = JSON.stringify([{ concept: 'king', claim: 'Your king is on e1.', checks: [{ pos: 'start', op: 'king_square', args: { side: 'white' }, expect: 'e1' }] }]);
@@ -1475,7 +1508,7 @@ for (const by of ['material', 'mate', null] as const) {
       proposer = '[]';
       for (const n of [1, 2]) await ask(at(n, { game: 'said' }));
       await ask({ ...at(4, { game: 'said' }), path: 'aabbzz' });
-      const firsts = [{ move: '1. e4', said: '**Nf3** keeps the e5 pawn.', ideas: ['king'] }, { move: '1... e5', said: 'After 12.Nf3 you win!', ideas: [] },
+      const firsts = [{ move: '1. e4', said: '**Nf3** keeps the e5 pawn. It also develops!', ideas: ['king'] }, { move: '1... e5', said: 'After 1...e5 you win! Then', ideas: [] },
         { move: '2. Nf3', said: 'No full stop', ideas: [] }];
       await ask(here = at(3, { game: 'said' }));
       assert.deepEqual(written.at(-1)!.recent_reasons, firsts);
@@ -1559,12 +1592,16 @@ const engines = record ? await recordingEngines() : recordedEngines();
 let facts!: ExplainerSheet;
 const sheets: object[] = [];
 // the LLM stub: logs each call (and whether it streams); the proposer gets `proposer`, the rule picker `picker`, the
-// explainer's sheet is kept in `facts`
+// writer's facts are kept in `sheets`; ask() keeps the last full sheet in `facts`
 let calls: string[][] = [], proposer: string | null = null, picker = '[]';
 const stub = async (system: string, f: object, model: string, onText?: OnText) => (calls.push([system, model, ...onText ? ['streams'] : []]),
-  system === PROPOSER ? proposer! : system === PICKER ? picker : (sheets.push(facts = f as ExplainerSheet), '(stub)'));
+  system === PROPOSER ? proposer! : system === PICKER ? picker : (sheets.push(f), '(stub)'));
 // every sheet asked for below is a full one but the about-equal case's, which only lists its keys
-const ask = (fen: string, move: string, best: string | null, { history, ...opts }: ExplainOptions & { history?: History } = {}) => explainMove(engines, { fen, move, best, history }, stub, opts) as Promise<Explained & { facts: ExplainerSheet }>;
+const ask = async (fen: string, move: string, best: string | null, { history, ...opts }: ExplainOptions & { history?: History } = {}) => {
+  const got = await explainMove(engines, { fen, move, best, history }, stub, opts) as Explained & { facts: ExplainerSheet };
+  if ('top' in got.facts) sheets.push(facts = got.facts);
+  return got;
+};
 try {
   const fen = 'r3k2r/1p1bbpp1/pqn1p2p/2ppP3/3P4/2PB1N2/PP1N1PPP/R2Q1RK1 w kq - 2 11';
   let r = await ask(fen, 'dxc5', 'c3c4');
@@ -1649,14 +1686,14 @@ try {
     { model: 'claude-fable-5-2', depth: true, onStep: t => steps.push(t), onSheet: (...a) => sheetSeen.push([calls.length, ...a]), onText: () => {} });
   // the picked model proposes, writes and picks the rule line; only the explainer streams; the panel gets the rows and
   // lines before any LLM call
-  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(true), 'claude-fable-5-2', 'streams'], [PICKER, 'claude-fable-5-2']]);
+  assert.deepEqual(calls, [[PROPOSER, 'claude-fable-5-2'], [systemFor(), 'claude-fable-5-2', 'streams'], [PICKER, 'claude-fable-5-2']]);
   assert.deepEqual(sheetSeen, [[0, r.result.rows, r.result.lines]]);
   assert.deepEqual(steps, ['Looking for positional ideas', 'Asking the model']);
   // a pick of two models: the first proposes and picks the rule line, the second writes; with depth off the proposer is not called
   const split: string[][] = [], by = async (system: string, f: object, model: string) => (split.push([system, model]), system === PROPOSER ? proposer! : '(stub)');
   await answer(r.facts, by, { model: 'm1+m2', depth: true });
   await answer(r.facts, by, { model: 'm1+m2' });
-  assert.deepEqual(split, [[PROPOSER, 'm1'], [systemFor(true), 'm2'], [PICKER, 'm1'], [systemFor(true), 'm2'], [PICKER, 'm1']]);
+  assert.deepEqual(split, [[PROPOSER, 'm1'], [systemFor(), 'm2'], [PICKER, 'm1'], [systemFor(), 'm2'], [PICKER, 'm1']]);
   assert.deepEqual([r.read, r.concepts], [true, [{ concept: 'king', claim: 'Your king is on g1.', checked: ['now, before your move: your king on g1'] }]]);
   assert.equal(r.result.note, null);
   // an idea with an attack the text names: its shape is in the result, on the position it was checked in, with its key
@@ -1707,8 +1744,12 @@ try {
   // the plan's result: a head over one row, the engine line to link, the shapes for the board
   assert.deepEqual(plan.result, { head: { label: 'Plan for White', pill: 'Positional' },
     rows: [{ kind: 'best', label: 'first move', move: 'f4', eval: plan.facts.best.latest_sf_eval }],
-    text: 'Push to **f4** with 1.f4.', lines: [plan.facts.best.line_with_evals], note: null, structure: null,
+    text: 'Push to **f4** with 1.f4.', lines: plan.result.lines, note: null, structure: null,
     shapes: [[quiet, [{ orig: 'f2', dest: 'f4', brush: 'green' }, { orig: 'f4', brush: 'green' }]]] });
+  // the engine's three best lines link too, each from the same position
+  assert.equal(plan.result.lines[0], plan.facts.best.line_with_evals);
+  assert.equal(plan.result.lines.length, 4);
+  for (const l of plan.result.lines.slice(1)) sanToUci(quiet, linePlies(l)[0].map(m => m.san));
   assert.match(linkMoves(md(plan.result.text), plan.result.lines), /<strong>f4<\/strong> with <a href="#" data-line="f4">1\.f4<\/a>/);
   assert.deepEqual(plan.ideas.map(i => [i.concept, i.beyond_line, i.targets.map(t => t.square)]), [['kingside space', undefined, ['f4']], ['knight to the hole', true, ['b6']]]);
   assert.deepEqual(plan.ideas[1].checked, ['now, before your move: the piece on b3 can reach b6 in 3 moves, the other pieces standing still',
@@ -1725,20 +1766,20 @@ try {
   assert.deepEqual(seen, [[PLANNER, false], [PLAN_SYSTEM, true], [PLAN_PICKER, true]]); // the rule picker gets the writer's sheet
   assert.deepEqual(p16.result.rows.map(m => [m.kind, m.move]), [['best', 'Bf8'], ['also', 'Nf6']]);
   assert.match(p16.facts.also_good!.line_with_evals, /^21\.\.\. you Nf6 \[attacks opp's pawn on d5/);
-  assert.deepEqual(p16.result.lines, [p16.facts.best.line_with_evals, p16.facts.also_good!.line_with_evals]);
-  // no idea holds: an error, and the writer is never called
-  planCalls.length = 0;
-  await assert.rejects(findPlan(engines, quiet, async (system, f, m) => ((planCalls as unknown[]).push(system), '[]')), /No clear plan found here/);
-  assert.deepEqual(planCalls, [PLANNER]);
+  assert.deepEqual(p16.result.lines.slice(0, 2), [p16.facts.best.line_with_evals, p16.facts.also_good!.line_with_evals]);
+  // no idea holds: the writer goes by the engine's lines
+  planSteps.length = 0;
+  assert.equal((await findPlan(engines, quiet, async system => (planSteps.push(system), system === PLAN_SYSTEM ? 'Push 1.f4.' : '[]'))).text, 'Push 1.f4.');
+  assert.deepEqual(planSteps, [PLANNER, PLAN_SYSTEM, PLAN_PICKER]);
 
   // every field the explainer and judge prompts quote is on a fact sheet built above, so a renamed field fails here
   const keys = new Set<string>();
   const walk = (v: unknown) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) keys.add(k); walk(x); } };
   sheets.forEach(walk);
   const notFields = ['you', 'opp', 'check', 'yes', 'partly', 'no', 'tie', 'labelled', 'line', 'term', 'none', 'tactical', 'positional', 'must', 'forced', 'hole', 'material', 'mate']; // quoted labels and verdict values
-  const quoted = new Set([...(LEGEND + JUDGE + PAIR + PLAN_SYSTEM).matchAll(/"([a-z][a-z0-9_]*)"/g)].map(m => m[1]));
+  const [facts1, facts2] = [systemFor(), PLAN_SYSTEM].map(p => p.split('After the text, write a line')[0]); // what follows quotes the checks' format
+  const quoted = new Set([...(LEGEND + JUDGE + PAIR + facts1 + facts2).matchAll(/"([a-z][a-z0-9_]*)"/g)].map(m => m[1]));
   assert.deepEqual([...quoted].filter(k => !keys.has(k) && !notFields.includes(k)), []);
-  assert.ok(!/settled_within_two_moves|played_move_does/.test(PLAN_SYSTEM)); // fields of a fact sheet only
   // the landing page: every position it can show is what its saved line gives, and every move link shows the move it plays
   const page = readFileSync('site/index.html', 'utf8');
   type Ply = { san: string; from: string; to: string; fen: string };

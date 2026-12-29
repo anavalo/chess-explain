@@ -224,7 +224,7 @@ export function claimsIn<C extends Claim = ConceptClaim>(reply: string): C[] | n
     the concepts. A sheet that already holds an earlier read's concepts loses them first: the proposer never sees them. */
 export async function withConcepts({ verified_concepts: old, ...facts }: DeepSheet, llm: Llm, model = stepModels(MODEL).ideas): Promise<{ facts: DeepSheet; concepts: VerifiedConcept[] | null; held: Verified[]; read: boolean }> {
   if (!(ANCHOR in facts)) throw new Error(`the fact sheet has no "${ANCHOR}" to put the verified concepts after`);
-  const claims = claimsIn(await llm(PROPOSER, facts, model));
+  const claims = claimsIn(await llm(PROPOSER, withoutTop(facts), model));
   const held = verify(facts, claims ?? []).filter(c => c.verified), concepts = render(facts, held);
   // every key of facts copied in order, verified_concepts after ANCHOR: a whole DeepSheet once the loop is done
   const out: Partial<DeepSheet> = {};
@@ -233,6 +233,9 @@ export async function withConcepts({ verified_concepts: old, ...facts }: DeepShe
 }
 const ANCHOR = 'pawn_plan_only_in_better_line';
 
+/** The sheet without the writer's extra lines: what the ideas model and the rule picker were tested on. */
+export const withoutTop = <T extends { top?: unknown }>({ top, ...facts }: T): Omit<T, 'top'> => facts;
+
 /** Find plan's deeper read: `model` proposes plan ideas for the plan sheet `facts` (PLANNER), verify() keeps
     those whose checks all hold, and they go in as "verified_plan_ideas" before "pawn_pushes_in_line". An idea's targets
     ({square, kind: attack|occupy}, for the board) are kept only when one of its checks names the square. Returns
@@ -240,7 +243,7 @@ const ANCHOR = 'pawn_plan_only_in_better_line';
     be a manoeuvre the engine line does not play ("beyond_line": true); it counts only with a route check, and a second
     one is dropped. */
 export async function withPlan(facts: Omit<PlanFacts, 'also_good'>, llm: Llm, model = stepModels(MODEL).ideas): Promise<{ facts: Omit<PlanSheet, 'also_good'>; ideas: PlanIdea[] | null; read: boolean }> {
-  const claims = claimsIn(await llm(PLANNER, facts, model));
+  const claims = claimsIn(await llm(PLANNER, withoutTop(facts), model));
   // one manoeuvre beyond the engine line at most: the first that holds and shows its route on the board
   let beyond = 0;
   const checked = verify(facts, claims ?? []).map(c => (c.beyond_line && !(c.verified && c.checks.some(k => k.op === 'route') && beyond++ === 0)
