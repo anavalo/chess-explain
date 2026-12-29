@@ -122,7 +122,7 @@ Sometimes there is no blunder to explain, only a position and the question of wh
 2. The model proposes one to three plan ideas (a weak pawn to attack, a square for a
    knight, a file to take), each backed by board checks. The extension runs every check on the board
    and throws away any idea with a check that does not hold.
-3. The writing model says who stands better, which move to play and why, and what both sides want next. It gets the
+3. The writing model says who stands better, which move to play and why, and the plan for that side after it. It gets the
    ideas that passed and the engine's three best moves, and its text is checked like an explanation. When no idea passes,
    it goes by the engine's moves alone.
 4. A positional plan may end with a rule of thumb from the chess books, picked and checked as for an
