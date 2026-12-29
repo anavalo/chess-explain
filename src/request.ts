@@ -248,7 +248,8 @@ const explainLines = ({ played, alternative, prepares }: { played: Lined; altern
 const topAsLines = (fen: string, top?: TopLines): string[] => {
   const pos = position(fen), first = pos.fullmoves * 2 + (pos.turn === 'white' ? 0 : 1);
   const sans = (l: string) => l.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
-  return [...(top?.best_lines ?? []).map(l => sans(l.line)), ...(top?.replies_to_compared_move ?? []).map(l => [top!.compared_move!, ...sans(l.line)])]
+  return [...(top?.best_lines ?? []).map(l => sans(l.line)), ...(top?.replies_to_compared_move ?? []).map(l => [top!.compared_move!, ...sans(l.line)]),
+    ...(top?.trades?.other_trades ?? []).map(l => sans(l.line))]
     .map(line => line.map((m, i) => `${(first + i) >> 1}.${(first + i) % 2 ? '..' : ''} ${i % 2 ? 'opp' : 'you'} ${m}`).join(' '));
 };
 

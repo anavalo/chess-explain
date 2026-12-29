@@ -81,7 +81,8 @@ async function checked(system: string, sent: object, sheet: DeepSheet | PlanShee
   const l = sheet as Lined, top = sheet.top;
   const sans = (line: string) => line.replace(/\d+\.(\.\.)?/g, '').trim().split(/\s+/);
   const known = [...[l.played, l.alternative, l.best, l.also_good].flatMap(x => (x ? [linePlies(x.line_with_evals)[0].map(p => p.san)] : [])),
-    ...(top?.best_lines ?? []).map(t => sans(t.line)), ...(top?.replies_to_compared_move ?? []).map(t => [top!.compared_move!, ...sans(t.line)])];
+    ...(top?.best_lines ?? []).map(t => sans(t.line)), ...(top?.replies_to_compared_move ?? []).map(t => [top!.compared_move!, ...sans(t.line)]),
+    ...(top?.trades?.other_trades ?? []).map(t => sans(t.line))];
   const read = (reply: string) => {
     const cut = reply.indexOf(CHECKS_MARK), text = (cut < 0 ? reply : reply.slice(0, cut)).trim();
     const claims = cut < 0 ? [] : claimsIn<Claim & { says?: string }>(reply.slice(cut)) ?? [], bad = badLines(text, sheet.fen, known);
@@ -124,6 +125,7 @@ export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onTe
     played: line(played), better: line(alternative),
     best_lines: top?.best_lines ?? null, replies_to_compared_move: top?.replies_to_compared_move ?? null,
     played_move_does: sheet.played_move_does, prepares: sheet.prepares, after_each_line: sheet.after_each_line,
+    trades: top?.trades ?? null,
     verified_concepts: sheet.verified_concepts ?? null,
     ...recent_reasons && { recent_reasons },
   }, sheet, llm, model, onText);
