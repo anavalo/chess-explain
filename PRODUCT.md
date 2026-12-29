@@ -40,8 +40,8 @@ good, the product says so instead of manufacturing a reason. There is no server 
 - By default the panel compares lichess's top engine move with the next game move. The user can play
   another move on the board, or type one, to compare with instead.
 - Moves in the answer are links that play their line on the lichess board.
-- **Positional depth** is an optional switch that adds board-checked positional ideas at the cost of one
-  more model call.
+- **Ask Stockfish** is an optional switch, off by default: the model tries moves of its own with Stockfish before it
+  writes, at the cost of one more model reply and several seconds.
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
 - In a known pawn structure, Find plan also names it and lists the usual plans of the side to move, from a fixed
@@ -98,10 +98,10 @@ Other product facts:
   decisive point more often.
 - `eval-sets/club-60.json`: 60 quiet positions from rapid and classical lichess games between players rated 1900-2350
   there, roughly 1600-2100 over the board.
-- Positional depth on 39 positions from Silman's *How to Reassess Your Chess*: the book's reason given
+- The rule line on 39 positions from Silman's *How to Reassess Your Chess*: the book's reason given
   in 34 of 78 answers, up from 14, with no clear rise in false claims (README, How it works).
-- Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation with positional depth (on by default), about 3
-  to 6 without. Fable 5.2 costs twice as much per token; the default split pays that on the ideas call only.
+- Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation, and by estimate 4 to 6 more
+  with Ask Stockfish. Fable 5.2 costs twice as much per token; the default split pays that on the ideas call only.
   Neither was measured (README, Cost).
 - `PRIVACY.md`: what leaves the browser and where it goes.
 - There are no testimonials, user counts, or press. Future work must not invent them.

@@ -14,6 +14,7 @@ import {
   DECLINED, NODES, aboutEqual, ask as anthropic, factSheet, llmWith, uciEngine, linePlies, lineToLeaf, moveLabels, opponentThreat, pawnPushes, pickInfos, pins, planFacts, play, position, positionBefore, sanToUci, sf15Terms, standing, trapped, moveDoes, settledAtOnce, onlyPutOff, tradesIn,
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
+import { MAX_QUESTIONS, engineQuestions } from './src/questions.ts';
 import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { boardHold, undoOnClose } from './src/hold.ts';
@@ -1037,6 +1038,71 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', c
   const r = await answer(cSheet, llmWith('key'), { model: 'claude-opus-5-6', depth: true });
   assert.deepEqual([r.text, r.concepts!.length], ['Fine.', 1]);
   assert.deepEqual(seen, [cached(PROPOSER), cached(systemFor()), cached(PICKER)]);
+}
+// the writer's questions: moves are played from the position, an illegal one comes back with the legal ones, a pass's
+// lines are not the game's, and the limits hold. Questions asked at once share one fair-play check, and its refusal is kept
+{
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', searched: string[] = [];
+  const fake: UciLink = { until: async cmds => {
+    const at = cmds.find(c => c.startsWith('position'));
+    if (!at) return ['readyok'];
+    searched.push(at);
+    return ['info depth 20 multipv 1 score cp 30 nodes 1 pv e7e5 g1f3', 'bestmove e7e5'];
+  } };
+  let checks = 0;
+  const heard: string[] = [], q = engineQuestions({ sf: fake, sf2: fake }, START, { before: async () => { checks++; }, onAsk: t => heard.push(t) });
+  const [one, two] = await Promise.all([q.run({ question: 'What if e4?', moves: '1. e4' }), q.run({ question: 'Ke2?', moves: 'Ke2' })]);
+  assert.deepEqual([JSON.parse(one).after, JSON.parse(one).to_move, JSON.parse(one).best_lines[0].line], ['1.e4', 'opponent', '1...e5 2.Nf3']);
+  assert.match(two, /^Error: Ke2 is not legal here\. Legal moves: .*\bNf3\b/);
+  assert.deepEqual([checks, heard, q.seen], [1, ['What if e4?'], [['e4'], ['e4', 'e5', 'Nf3']]]);
+  assert.equal(JSON.parse(await q.run({ question: '', moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6' })).to_move, 'you');
+  assert.match(await q.run({ question: '', moves: 'f3 e5 g4 Qh4' }), /"checkmate: you lose"/);
+  const before = q.seen.length;
+  assert.match(await q.run({ question: '', moves: 'e4 pass' }).then(r => JSON.parse(r).after), /pass/);
+  assert.equal(q.seen.length, before);
+  for (let n = 5; n < MAX_QUESTIONS; n++) await q.run({ question: '', moves: 'd4 zz' });
+  const asked = searched.length;
+  assert.match(await q.run({ question: '', moves: 'e4' }), /^No questions left/);
+  assert.equal(searched.length, asked);
+  // the same tool in a request, for both companies: the model asks, reads the answers and writes; told to stop, it must
+  const DONE = 'data: [DONE]\n\n';
+  type Sent = { headers: Headers; url: string; body: any };
+  const reqs: Sent[] = [], out = (events: object[], end = '') => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + end, { headers: { 'content-type': 'text/event-stream' } });
+  const block = (index: number, content_block: object, delta?: object) => [{ type: 'content_block_start', index, content_block }, ...delta ? [{ type: 'content_block_delta', index, delta }] : [], { type: 'content_block_stop', index }];
+  const message = (blocks: object[], stop_reason: string) => out([{ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+    ...blocks, { type: 'message_delta', delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 1 } }, { type: 'message_stop' }]);
+  const call = () => message([...block(0, { type: 'thinking', thinking: '', signature: '' }, { type: 'signature_delta', signature: 'SIG' }),
+    ...block(1, { type: 'tool_use', id: 'a', name: 'ask_engine', input: {} }, { type: 'input_json_delta', partial_json: '{"question":"","moves":"e4"}' })], 'tool_use');
+  const says = (stop = 'end_turn') => message(block(0, { type: 'text', text: '' }, { type: 'text_delta', text: 'Fine.' }), stop);
+  const chunk = (delta: object, finish_reason: string | null = null) => ({ id: 'g', object: 'chat.completion.chunk', created: 1, model: 'x', choices: [{ index: 0, delta, finish_reason }] });
+  const replies = (...all: (() => Response)[]) => { reqs.length = 0; globalThis.fetch = (async (url, { headers, body }: RequestInit) => (reqs.push({ url: String(url), headers: new Headers(headers), body: JSON.parse(body as string) }), all[Math.min(reqs.length, all.length) - 1]())) as typeof fetch; };
+  const run = (key: string, tool = engineQuestions({ sf: fake, sf2: fake }, START), hear?: OnText) => llmWith(key)('SYS', { a: 1 }, 'some-model', hear, tool);
+  replies(call, says);
+  const text: string[] = [];
+  assert.equal(await run('key', undefined, t => text.push(t)), 'Fine.');
+  assert.deepEqual([text, reqs.length, reqs[0].url, reqs[0].headers.get('x-api-key'), reqs[0].headers.get('user-agent')], [['Fine.'], 2, 'https://api.anthropic.com/v1/messages', 'key', null]);
+  const [, thought, result] = reqs[1].body.messages;
+  assert.deepEqual([thought.content[0].signature, result.content[0].tool_use_id, /1\.\.\.e5/.test(JSON.stringify(result.content))], ['SIG', 'a', true]);
+  replies(() => out([chunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'ask_engine', arguments: '{"question":"","moves":"e4"}' } }] }), chunk({}, 'tool_calls')], DONE),
+    () => out([chunk({ content: 'Fine.' }), chunk({}, 'stop')], DONE));
+  assert.equal(await run('sk-or-key'), 'Fine.');
+  assert.deepEqual([reqs.length, new URL(reqs[0].url).host, reqs[0].headers.get('authorization'), reqs[0].headers.has('x-api-key'), reqs[1].body.messages.at(-1).role], [2, 'openrouter.ai', 'Bearer sk-or-key', false, 'tool']);
+  replies(call, call, call, says);
+  assert.equal(await run('key'), 'Fine.');
+  assert.deepEqual(reqs.map(r => r.body.tool_choice?.type), ['auto', 'auto', 'auto', 'none']);
+  replies(call, call, call, call, says); // a model that calls it all the same
+  assert.deepEqual([await run('key'), 'tools' in reqs[4].body], ['Fine.', false]);
+  replies(() => says('max_tokens'));
+  assert.equal(await run('key'), '');
+  replies(() => says('refusal'));
+  assert.equal(await run('key'), DECLINED);
+  replies(() => Response.json({ type: 'error', error: { type: 'authentication_error', message: 'no' } }, { status: 401 }));
+  await assert.rejects(run('key'), /Anthropic rejected the API key/);
+  // a game that starts between the request and a question: the engine stays still and no answer is written
+  const still = searched.length;
+  replies(call, says);
+  await assert.rejects(run('key', engineQuestions({ sf: fake, sf2: fake }, START, { before: async () => { throw new Error('You are playing a game on lichess'); } })), /You are playing a game/);
+  assert.deepEqual([reqs.length, searched.length], [1, still]);
 }
 // streaming: with onText the reply comes as server-sent events, cut here at awkward bytes (mid-line, mid-event, inside
 // a UTF-8 character). onText hears the text so far after each piece; thinking and the fallback block add none; the text

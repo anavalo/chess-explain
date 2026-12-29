@@ -58,9 +58,10 @@ How it works:
 - An older version, Stockfish 15, scores things a player can name, such as king safety, mobility and pawn
   structure. That helps to explain the positional part.
 - Claude, Anthropic's AI, puts those facts into words (or, with an OpenRouter key, a model OpenRouter picks,
-  if you choose Auto). For a plan, and for an explanation with Positional
-  depth on (it is on by default; off is faster and cheaper), it first suggests positional ideas. The
+  if you choose Auto). It first suggests positional ideas. The
   extension checks each idea on the board and drops those that do not hold.
+- With the Ask Stockfish switch on (it is off by default; on is slower and costs more), it also tries moves of its
+  own with Stockfish before it writes.
 - The answer is checked too: the extension plays through every line of moves in it, and runs the board checks
   Claude gives for its claims. If something does not hold, the answer is sent back once to be corrected.
 

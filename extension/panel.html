@@ -139,12 +139,13 @@
     <input id="move" placeholder="Move (optional)" aria-label="Move to compare with, optional" autocomplete="off" spellcheck="false">
     <button id="go">Explain</button>
   </form>
-  <label class="toggle"><span>Positional depth <small>more ideas, slower, costs more</small></span><input id="deep" type="checkbox" role="switch" checked></label>
+  <label class="toggle"><span>Ask Stockfish <small>the model tries more moves first: slower, costs more</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   <div id="out-explain" class="out"></div>
   <p class="hint">Why the engine's top move beats the next game move, or your own: play it on the board, or type it above.</p>
 </section>
 <section data-view="plan" hidden>
   <button id="plan" type="button">Find plan</button>
+  <label class="toggle"><span>Ask Stockfish <small>the model tries more moves first: slower, costs more</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   <div id="out-plan" class="out"></div>
   <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.</p>
 </section>

@@ -17,7 +17,7 @@
 // variant with --set), for subagent runs that write <name>.txt and <name>.judge.json without the API.
 // --compare DIR pairs out-dir's judge verdicts with DIR's by position (A = DIR, B = out-dir) and prints the flips with
 // their noise, overall and by the SF 15 gate; run it on two samples of the same arm first to see the noise floor.
-// --deep runs the deeper read before each answer (as the panel's positional depth switch does), and gives the judge, the
+// --deep runs the deeper read before each answer (as the panel always does), and gives the judge, the
 // pairwise judge and --print the "verified_concepts" legend entry; to compare a deep run with a plain one, judge both with --deep.
 // --plan builds Find plan's plan sheets (with --no-llm) for each position's FEN instead, and --print planner|plan|plan-picker
 // prints the planner, plan-writer and plan rule picker prompts, for subagent runs; the summary checks plans and answers at the same word limit. A plan sheet in
