@@ -34,8 +34,8 @@ What it looks at, besides tactics:
 Open a finished game, a study or the analysis board on lichess, and click the chess-explain icon in the
 Chrome toolbar. Go to the position just before the move you want explained and click Explain. The panel
 compares the engine's top move with the next move of the game, or with a move of your own: play it on the
-board, or type it. You get a short answer: the tactic that refutes the move, the threat it ignored, or the
-positional reason the other move is better.
+board, or type it. You get a short answer: how bad the move is, the tactic that refutes it, the threat it
+ignored or the positional reason the other move is better, and what each side wants next.
 
 An explanation ends with something to take to your next game: a thinking habit or a rule of thumb, and
 how it applies on this board. When the two moves are about equally good, it says so instead of making up
@@ -46,8 +46,8 @@ Click a blue move in the answer to play its line on the lichess board. "Back to 
 After a losing move you can punish it yourself: you get the other side, and look for the reply against
 lichess's own engine before you read the explanation.
 
-No mistake to explain, only a position? The Plan tab finds a plan for the side to move: a goal, a few
-steps with the engine's moves, and why it works. The first move and the squares the plan aims at are
+No mistake to explain, only a position? The Plan tab finds a plan for the side to move: who stands better,
+which move to play and why, and what both sides want next. The first move and the squares the plan aims at are
 drawn on the board. In a well-known pawn structure, such as the isolated queen pawn, you also see that side's
 usual plans.
 
@@ -60,6 +60,8 @@ How it works:
   if you choose Auto). For a plan, and for an explanation with Positional
   depth on (it is on by default; off is faster and cheaper), it first suggests positional ideas. The
   extension checks each idea on the board and drops those that do not hold.
+- The answer is checked too: the extension plays through every line of moves in it, and runs the board checks
+  Claude gives for its claims. If something does not hold, the answer is sent back once to be corrected.
 
 What you need:
 - A lichess account, logged in.
