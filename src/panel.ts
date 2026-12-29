@@ -1,10 +1,12 @@
 import { isOpenRouter, llmWith, sanToUci, startEngines, uciEngine } from './explain.ts';
 import { panelRequests } from './request.ts';
+import { boardHold } from './hold.ts';
 import { inTab, lichessBoard } from './lichess.ts';
 import { linkMoves, md } from './md.ts';
 import type { Llm } from './explain.ts';
 import type { Again, ExplainGot, PlanGot, ResultRow, TaskResult } from './request.ts';
-import type { BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
+import type { View } from './hold.ts';
+import type { BoardPosition, TabBoard } from './lichess.ts';
 
 // Each view (Explain, Plan) keeps its own answer; `out` is the one the running request writes to.
 const outs = { explain: document.getElementById('out-explain')!, plan: document.getElementById('out-plan')! };
@@ -129,19 +131,14 @@ function redraw(draw: () => void) {
   if (at >= 0) mark(links()[at]);
 }
 
-/** The player is hunting for the reply that punishes the compared move (see punish): what names it, the explanation, its
-    shapes on the board and lichess's move list, stays hidden until the player shows it or goes back to the position. */
-let hunting = false, hid: TabBoard | null = null; // the board whose move list is hidden
-async function hunt(on: boolean) {
-  if (hunting === on) return;
-  const from = document.activeElement?.closest(on ? '.punish' : '.hunt'); // the clicked button hides
-  hunting = on;
-  outs.explain.classList.toggle('hunting', on);
-  if (from) focusOn(on ? '.hunt' : '.answer');
-  const board = on ? await activeBoard() : hid;
-  hid = on ? board : null;
-  await syncShapes();
-  await board?.hide(on).catch(console.error);
+/** The player hunts on `board` for the reply that punishes the compared move (see punish): what names it, the explanation,
+    its shapes on the board and lichess's move list, stays hidden until the player shows it or goes back to the position
+    (null). */
+async function hunt(board: TabBoard | null) {
+  const from = document.activeElement?.closest(board ? '.punish' : '.hunt'); // the clicked button hides
+  outs.explain.classList.toggle('hunting', !!board);
+  if (from) focusOn(board ? '.hunt' : '.answer');
+  await hold.hunt(board);
 }
 /** Puts the focus on a box of the Explain view, not on a button in it: a second Enter must not press that. */
 function focusOn(box: string) {
@@ -156,13 +153,13 @@ async function punish(area: HTMLElement, b: BoardPosition, san: string) {
   try {
     const board = await activeBoard();
     if (!board) throw new Error('Switch to the lichess tab to play it.');
-    await hunt(true); // before the move is on the board: its shapes show the reply
+    await hunt(board); // before the move is on the board: its shapes show the reply
     await requests.punish(board, b, san);
     area.querySelector('.error')?.remove();
     say('Your move on the lichess board.');
   } catch (e) {
     console.error(e);
-    await hunt(false);
+    await hunt(null);
     error((e as Error).message, area);
   }
 }
@@ -175,7 +172,7 @@ async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], 
     const board = await activeBoard();
     if (!board) throw new Error('Switch to the lichess tab to play the line.');
     await board.play(b.fen, b.path, sanToUci(b.fen, sans));
-    await hunt(false); // that ended the practice
+    await hunt(null); // that ended the practice
     area.querySelector('.error')?.remove();
   } catch (e) {
     console.error(e);
@@ -214,7 +211,7 @@ function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: B
   el('button', 'quiet punish', { text: `Punish ${bad.move} yourself` }).onclick = () => punish(area, b, bad.move);
   const card = el('div', 'card hunt');
   el('p', '', { text: `You have ${side === 'w' ? 'Black' : 'White'} now. Find the reply that punishes ${bad.move} and play on: lichess's engine plays the other side and grades your moves. The explanation and lichess's move list are hidden.` }, card);
-  el('button', 'link', { text: 'Show the explanation' }, card).onclick = () => hunt(false);
+  el('button', 'link', { text: 'Show the explanation' }, card).onclick = () => hunt(null);
 }
 
 /** Shows a task's result (see explainMove) for the position `b`: every word in it comes from the task. */
@@ -231,42 +228,13 @@ const activeBoard = async (): Promise<TabBoard | null> => {
   return tab?.url?.startsWith('https://lichess.org/') ? { ...lichessBoard(inTab(tab.id!)), tab: tab.id! } : null;
 };
 
-// The views: Explain and Plan. A view's board shapes are drawn only while it shows, on the board its answer was asked
-// for: another tab may be the active one by the time the answer arrives. `lit` is the board drawn on.
-type View = 'explain' | 'plan';
+// The views: Explain and Plan. What they draw and hide on the lichess board goes through `hold`.
 const view = () => document.querySelector<HTMLInputElement>('input[name="view"]:checked')!.value as View;
-const shapes: Record<View, { on: TabBoard; shapes: BoardShapes } | null> = { explain: null, plan: null };
-let lit: TabBoard | null = null, port: chrome.runtime.Port | null = null;
-/** Tells the background which tab is drawn on or has its move list hidden: it undoes that when this port closes, i.e.
-    when the panel closes. Chrome also stops an idle background after 30 s, which closes the port: then connect again. */
-function hold() {
-  const held = lit ?? hid;
-  if (!port) {
-    if (!held) return;
-    port = chrome.runtime.connect({ name: 'panel' });
-    port.onDisconnect.addListener(() => { port = null; hold(); });
-  }
-  port.postMessage(held?.tab ?? null);
-}
-async function syncShapes() {
-  const now = hunting && view() === 'explain' ? null : shapes[view()], old = lit;
-  lit = now && now.on;
-  hold();
-  // nothing drawn by this panel: what an earlier one left on the board in front goes too
-  if (!now) await (old ?? await activeBoard())?.clear().catch(console.error);
-  else if (old && old.tab !== now.on.tab) await old.clear().catch(console.error);
-  if (now) await now.on.draw(now.shapes).catch(console.error);
-}
+const hold = boardHold({ view, activeBoard, connect: () => chrome.runtime.connect({ name: 'panel' }) });
 document.getElementById('view')!.onchange = () => {
   for (const s of document.querySelectorAll<HTMLElement>('[data-view]')) s.hidden = s.dataset.view !== view();
-  syncShapes();
+  hold.viewChanged();
 };
-
-/** Draws a result's shapes on the board it was asked for, once its view shows. */
-function show(name: View, on: TabBoard, result: TaskResult) {
-  shapes[name] = result.shapes && { on, shapes: result.shapes };
-  return syncShapes();
-}
 
 /** The engines once they have started; throws when they cannot. */
 async function ready() {
@@ -317,7 +285,7 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   });
   if (onCard) focusOn('.hunt');
   say('Answer ready.');
-  await show('explain', board, result);
+  await hold.draw('explain', board, result.shapes);
   // a typed move is asked about once: left in the box, it would also be the next position's compared move
   if (!again && moveBox.value === typed) moveBox.value = '';
   // a saved answer always has a note, which says so
@@ -345,7 +313,7 @@ async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
   out.replaceChildren();
   render(got.result, got.b);
   say('Plan ready.');
-  await show('plan', board, got.result);
+  await hold.draw('plan', board, got.result.shapes);
 }
 
 /** One request at a time: Explain or Find plan, each in its own view (`name`). With a key and a lichess board in front,
@@ -362,13 +330,12 @@ async function run(task: (llm: Llm, board: TabBoard) => Promise<void>, name: Vie
     if (out.contains(document.activeElement)) document.getElementById(name === 'plan' ? 'plan' : 'go')!.focus(); // Ask again goes
     out.replaceChildren();
     document.querySelector<HTMLElement>(`[data-view="${name}"] .hint`)!.hidden = true; // read once: from here on, results
-    shapes[name] = null;
-    if (name === 'explain') hunt(false);
-    await syncShapes();
+    if (name === 'explain') hunt(null);
+    await hold.draw(name, board, null);
     await task(llmWith(apiKey), board);
   } catch (e) {
     console.error(e);
-    if (!hunting || name === 'plan') out.replaceChildren(...out.querySelectorAll('.structure')); // the player still needs the way back, and the usual plans hold without the engine's
+    if (!hold.hunting || name === 'plan') out.replaceChildren(...out.querySelectorAll('.structure')); // the player still needs the way back, and the usual plans hold without the engine's
     error((e as Error).message);
   } finally {
     setBusy(false);

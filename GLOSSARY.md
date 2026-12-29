@@ -142,6 +142,10 @@ _Avoid_: page, tab, DOM
 The player takes the other side after the compared move, in lichess's own practice mode, and looks for the reply that punishes it. Offered when that move hands the opponent the better game (`punishable` in `src/request.ts`). The explanation stays hidden meanwhile.
 _Avoid_: puzzle, training, guess
 
+**Hold**:
+What the panel has changed on lichess boards and must undo: the shapes it drew, and lichess's move list while it is hidden during a punish. It ends when the panel closes. `src/hold.ts`.
+_Avoid_: lock, board state
+
 ## Prompt
 
 **Sheet legend**:
