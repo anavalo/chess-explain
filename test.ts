@@ -16,6 +16,7 @@ import {
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
 import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
+import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
 import { JUDGE, LEGEND, PAIR, PICKER, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, MAX_WORDS, CHECKS_MARK, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
@@ -24,7 +25,8 @@ import { badLines, moveGrade } from './src/writer.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
 import type { Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
-import type { BoardPosition, AheadSpot, Run, Shape } from './src/lichess.ts';
+import type { View } from './src/hold.ts';
+import type { BoardPosition, BoardShapes, AheadSpot, Run, Shape } from './src/lichess.ts';
 import type { ExplainAsk, ExplainGot, ExplainHooks, ExplainOptions, Explained, ExplainerSheet, PanelBoard, Reason, SavedAnswer, Store, Stored } from './src/request.ts';
 import type { Check, CheckArgs, CheckValue, ConceptClaim, Expect, PlanIdea, Verified } from './src/concepts.ts';
 import type { CheckedSheet } from './src/prompt.ts';
@@ -851,6 +853,171 @@ assert.equal(planShapes(pSheet, many, 'a3 b3 c3 d3 f3').length, 5);
   assert.deepEqual(page.ctrl.chessground.drawn, ['auto']);
   delete (globalThis as { window?: object }).window;
   delete (globalThis as { document?: object }).document;
+}
+// the hold: what the panel has drawn and hidden on the lichess boards. Each fake board keeps what it shows; the fake port
+// joins the panel's end to the background's
+{
+  const setup = () => {
+    const shown: Record<number, { drawn: string; list: boolean }> = {}, log: string[] = [];
+    const board = (tab: number) => {
+      shown[tab] ??= { drawn: '', list: true };
+      const does = (what: string, change: () => void) => async () => { log.push(`${what} ${tab}`); await gate; change(); };
+      return {
+        tab,
+        draw: (s: BoardShapes) => does('draw', () => { shown[tab].drawn = s[0][0]; })(),
+        clear: does('clear', () => { shown[tab].drawn = ''; }),
+        hide: (on: boolean) => does(on ? 'hide' : 'show', () => { shown[tab].list = !on; })(),
+      };
+    };
+    let gate: Promise<void> | undefined, ports: { heard: number[][]; drop(background?: boolean): void }[] = [];
+    const connect = () => {
+      if (made.broken) throw new Error('no background');
+      const heard: number[][] = [], panelEnd: (() => void)[] = [], tell: ((tabs: number[]) => void)[] = [], backgroundEnd: (() => void)[] = [];
+      undoOnClose({ onMessage: { addListener: f => tell.push(f) }, onDisconnect: { addListener: f => backgroundEnd.push(f) } }, board);
+      // the panel closes: the background's end hears it; an idle background is stopped: only the panel's end does
+      ports.push({ heard, drop: stopped => (stopped ? panelEnd : backgroundEnd).forEach(f => f()) });
+      return { postMessage: (tabs: number[]) => { heard.push(tabs); tell.forEach(f => f(tabs)); }, onDisconnect: { addListener: (f: () => void) => panelEnd.push(f) } };
+    };
+    const at = { view: 'explain' as View, front: 1 as number | null };
+    const hold = boardHold({ view: () => at.view, activeBoard: async () => at.front && board(at.front) || null, connect });
+    const made = { hold, at, board, shown, log, ports, broken: false, slow: () => { let go!: () => void; gate = new Promise(r => (go = r)); return () => { gate = undefined; go(); }; } };
+    return made;
+  };
+  const shapes = (name: string): BoardShapes => [[name, []]];
+  const tick = () => new Promise(r => setTimeout(r));
+
+  // each view draws only while it shows. Nothing drawn yet: what an earlier panel left on the board in front goes
+  let t = setup();
+  t.board(1);
+  t.shown[1].drawn = 'left behind';
+  await t.hold.draw('explain', t.board(1), null);
+  assert.deepEqual([t.shown[1].drawn, t.ports.length], ['', 0]); // and no port for nothing held
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  await t.hold.draw('plan', t.board(1), shapes('P')); // its view does not show
+  assert.equal(t.shown[1].drawn, 'E');
+  t.at.view = 'plan';
+  await t.hold.viewChanged();
+  assert.equal(t.shown[1].drawn, 'P');
+  await t.hold.draw('plan', t.board(1), null);
+  assert.equal(t.shown[1].drawn, '');
+  Object.assign(t.at, { view: 'explain', front: null }); // no lichess tab in front: the board it was asked for
+  await t.hold.viewChanged();
+  assert.equal(t.shown[1].drawn, 'E');
+
+  // a hunt: Explain's shapes and the move list are hidden, through a look at Plan and a new answer; then all is back
+  t = setup();
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  await t.hold.draw('plan', t.board(1), shapes('P'));
+  const started = t.hold.hunt(t.board(1));
+  assert.equal(t.hold.hunting, true); // from the call on: a request that fails meanwhile must know
+  await started;
+  assert.deepEqual(t.shown[1], { drawn: '', list: false });
+  t.at.view = 'plan';
+  await t.hold.viewChanged();
+  assert.deepEqual(t.shown[1], { drawn: 'P', list: false });
+  t.at.view = 'explain';
+  await t.hold.viewChanged();
+  await t.hold.draw('explain', t.board(1), shapes('E2'));
+  assert.deepEqual(t.shown[1], { drawn: '', list: false });
+  await t.hold.hunt(null);
+  assert.deepEqual([t.hold.hunting, t.shown[1]], [false, { drawn: 'E2', list: true }]);
+  const calls = t.log.length;
+  await t.hold.hunt(null); // every line played on the board ends the hunt, if there is one
+  assert.equal(t.log.length, calls);
+
+  // a new request ends the hunt: its old shapes are never drawn again on the way
+  await t.hold.hunt(t.board(1));
+  t.log.length = 0;
+  t.hold.hunt(null);
+  await t.hold.draw('explain', t.board(1), null);
+  assert.deepEqual([t.log.filter(l => l.startsWith('draw')), t.shown[1]], [[], { drawn: '', list: true }]);
+
+  // calls while a slow change runs: one change at a time, and the last call wins
+  t = setup();
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  let go = t.slow();
+  const all = [t.hold.hunt(t.board(1)), t.hold.hunt(null)];
+  await tick();
+  all.push(t.hold.hunt(t.board(1)), t.hold.draw('explain', t.board(1), shapes('E3')), t.hold.hunt(null));
+  await tick();
+  assert.ok(t.log.length <= 3, 'later changes wait'); // the first draw, then one change
+  go();
+  await Promise.all(all);
+  assert.deepEqual(t.shown[1], { drawn: 'E3', list: true });
+
+  // the background knows of a tab before anything changes there: the panel may close halfway
+  t = setup();
+  go = t.slow();
+  const hiding = t.hold.hunt(t.board(1)), again = t.hold.hunt(t.board(1)).then(() => t.shown[1].list);
+  await tick();
+  assert.deepEqual([t.ports[0].heard, t.shown[1].list], [[[1]], true]);
+  go();
+  await hiding;
+  assert.equal(await again, false); // the same hunt asked for twice: both wait for it
+  await t.hold.hunt(t.board(2)); // a hunt that moves to another board
+  assert.deepEqual([t.shown[1].list, t.shown[2].list, t.ports[0].heard.at(-1)], [true, false, [2]]);
+
+  // two boards: the answer of another tab moves the shapes there; both tabs are undone when the panel closes
+  t = setup();
+  t.board(3);
+  t.shown[3] = { drawn: "another panel's", list: false };
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  await t.hold.draw('explain', t.board(2), shapes('E'));
+  assert.deepEqual([t.shown[1].drawn, t.shown[2].drawn], ['', 'E']);
+  await t.hold.draw('explain', t.board(2), null); // cleared where it was drawn, not on the board in front
+  assert.equal(t.shown[2].drawn, '');
+  t.log.length = 0;
+  await t.hold.draw('explain', t.board(2), shapes('E'));
+  await t.hold.draw('explain', t.board(2), shapes('E2'));
+  assert.deepEqual(t.log, ['draw 2', 'draw 2']); // new shapes replace the old ones there
+  await t.hold.hunt(t.board(1));
+  await t.hold.draw('plan', t.board(2), shapes('P'));
+  t.at.view = 'plan';
+  await t.hold.viewChanged();
+  assert.deepEqual([t.shown[1], t.shown[2]], [{ drawn: '', list: false }, { drawn: 'P', list: true }]);
+  t.ports[0].drop();
+  await tick();
+  assert.deepEqual(t.shown, { 1: { drawn: '', list: true }, 2: { drawn: '', list: true }, 3: { drawn: "another panel's", list: false } });
+  assert.equal(t.ports.length, 1);
+
+  // an idle background is stopped: the panel connects again and says what it holds, unless it holds nothing
+  t = setup();
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  t.ports[0].drop(true);
+  assert.deepEqual(t.ports.map(p => p.heard.at(-1)), [[1], [1]]);
+  assert.equal(t.shown[1].drawn, 'E');
+  await t.hold.draw('explain', t.board(1), null);
+  assert.deepEqual(t.ports[1].heard.at(-1), []);
+  t.ports[1].drop(true);
+  assert.equal(t.ports.length, 2);
+
+  // a tab closed meanwhile: its error is logged, and the other board still gets its shapes
+  const { error } = console, logged: unknown[] = [];
+  console.error = e => logged.push(e);
+  const closed = async () => { throw new Error('No tab with id: 4'); };
+  await t.hold.draw('explain', { ...t.board(4), clear: closed }, shapes('E'));
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  assert.equal(t.shown[1].drawn, 'E');
+  await t.hold.hunt({ ...t.board(4), hide: closed });
+  await t.hold.hunt(null);
+  await t.hold.draw('explain', { ...t.board(4), clear: closed }, shapes('E'));
+  go = t.slow();
+  let shown = false;
+  const drawn = t.hold.draw('explain', t.board(1), shapes('E')).then(() => (shown = true));
+  await tick();
+  assert.equal(shown, false); // it still waits for the board that is there
+  go();
+  await drawn;
+  console.error = error;
+  assert.deepEqual([logged.map(String), t.shown[1].drawn], [Array(4).fill('Error: No tab with id: 4'), 'E']);
+
+  // no connection to the background: that change fails, not the ones after it
+  t = setup();
+  t.broken = true;
+  await assert.rejects(t.hold.draw('explain', t.board(1), shapes('E')), /no background/);
+  t.broken = false;
+  await t.hold.draw('explain', t.board(1), shapes('E'));
+  assert.equal(t.shown[1].drawn, 'E');
 }
 // a compared move the player may punish: it hands over the game; not one from a won, lost or level position to another
 assert.deepEqual([[100, -300], [300, -10000], [733, 315], [-400, -900], [30, -30], [-100, -150]].map(([before, after]) => punishable(before, after)),
