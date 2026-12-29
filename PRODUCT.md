@@ -23,6 +23,10 @@ decisive point and contains no claim the engine facts do not support.
 
 ## Positioning
 
+For the club player, not the beginner. Public text says so early: the rating range (about 1600-2100 over the
+board), and positional ideas by name, without explaining them. It does not say that other apps are for beginners:
+of the store pages read on 2026-12-29, most name no level and a few name beginners or club players.
+
 Every sentence in an answer is backed by engine facts computed on the user's machine. The explainer is
 forbidden from inventing moves or squares that are not on the fact sheet, and positional ideas are run
 as checks on the board and thrown away when a check does not hold. When the two moves are about as

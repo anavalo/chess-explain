@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>chess-explain: why your lichess move was a blunder</title>
-<meta name="description" content="A free Chrome side panel for lichess. It explains in plain words why the engine’s move beats yours, and looks for a plan when there is no blunder to explain.">
+<title>chess-explain: a lichess coach for club players</title>
+<meta name="description" content="A free Chrome side panel for lichess. For club players, about 1600 to 2100 over the board: why the engine’s move beats yours, and a plan when there is no blunder to explain.">
 <link rel="canonical" href="https://chess-explain.com/">
 <meta property="og:title" content="Lichess says blunder. chess-explain says why.">
-<meta property="og:description" content="A free, open source Chrome side panel for lichess. Stockfish finds the facts, Claude puts them into a few sentences.">
+<meta property="og:description" content="A free, open source Chrome side panel for club players on lichess, rated about 1600 to 2100 over the board. It explains the engine’s move and finds you a plan.">
 <meta property="og:image" content="https://chess-explain.com/card.jpg">
 <meta property="og:url" content="https://chess-explain.com/">
 <meta name="twitter:card" content="summary_large_image">
@@ -206,7 +206,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 <div class="sheet"><div class="in">
 <header>
   <div class="mast">
-    <p class="ear"><b>Free</b>Open source, GPL-3.0. For Chrome on desktop.</p>
+    <p class="ear"><b>For club players</b>Rated about 1600 to 2100 over the board.</p>
     <p class="name">chess-explain</p>
     <p class="ear"><b>Bring your own key</b>It needs your own API key, from Anthropic or OpenRouter.</p>
   </div>
@@ -226,9 +226,9 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 
 <div class="page">
   <div class="lead">
-    <p class="stand">chess-explain is a free Chrome side panel for lichess. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It looks for a plan.</p>
-    <h2>Bishop hits queen, forgets king</h2>
-    <p><span class="nb">18...Bf6</span> attacks the queen. It also gets mated in three. The engine wanted <span class="nb">18...Bg5</span>, which leaves Black well ahead, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
+    <p class="stand">chess-explain is a free Chrome side panel for lichess, made for club players, about 1600 to 2100 over the board. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It looks for a plan.</p>
+    <h2>One knight, two retreats</h2>
+    <p>White’s queen attacks the knight on g4. <span class="nb">18...Nf6</span> looks natural and guards two pawns. The engine wanted <span class="nb">18...Nh6</span>, on the rim, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
   </div>
 
   <section class="coupon" aria-label="Add to Chrome">
@@ -243,7 +243,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
     </div>
   </section>
 
-  <section class="dia" data-game="explain" aria-label="The blunder">
+  <section class="dia" data-game="explain" aria-label="The mistake">
     <div class="frame">
       <div class="ranks" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i></div>
       <div class="bwrap"><div class="board" role="img"></div><svg class="marks" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
@@ -260,9 +260,11 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
     <button class="turn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3"/><path d="M19 2v6h-6"/><path d="M20 12a8 8 0 0 1-14 5.3"/><path d="M5 22v-6h6"/></svg><span>Turn the page round</span></button>
     <div class="answer">
       <h2>Solution</h2>
-      <p>White threatened Qh5, with mate to follow. Your Bf6 attacks the queen but leaves its road to h5 open, so White gives up a rook and mates: <button class="mv" data-m="bad 1">18...Bf6</button> <button class="mv" data-m="bad 2">19.Rh8+</button> <button class="mv" data-m="bad 3">Kxh8</button> <button class="mv" data-m="bad 4">20.Qh5+</button> <button class="mv" data-m="bad 5">Kg8</button> <button class="mv" data-m="bad 6">21.Qh7#</button>. The pawn on g6 covers f7 and h7, so your king has no way out.</p>
-      <p><button class="mv" data-m="good 1">Bg5</button> is much better: the protected bishop stands between the queen and h5, so this mate is gone.</p>
-      <p><b>Next time:</b> Before you attack a queen, look at every check your opponent can answer with, even rook sacrifices.</p>
+      <p>White has a rook for your knight, and your e6 pawn is backward, so you want to repair your pawns.</p>
+      <p>Nf6 saves the knight and guards e4 and d5, but it does not head for f5, the square where it does most: <button class="mv" data-m="bad 1">18...Nf6</button> <button class="mv" data-m="bad 2">19.Bh3</button> <button class="mv" data-m="bad 3">g6</button> <button class="mv" data-m="bad 4">20.a4</button> <button class="mv" data-m="bad 5">Nh5</button> <button class="mv" data-m="bad 6">21.Qg5</button> Your e6 pawn is still backward and your king still has no f-pawn in front of it.</p>
+      <p>Nh6 also saves the knight and goes to f5 next, where it attacks White’s queen. White’s best answer is to take it, but that helps your structure: <button class="mv" data-m="good 1">18...Nh6</button> <button class="mv" data-m="good 2">19.Bh3</button> <button class="mv" data-m="good 3">Nf5</button> <button class="mv" data-m="good 4">20.Bxf5</button> <button class="mv" data-m="good 5">exf5</button> You give your knight for a bishop and now have the bishop pair to yourself. The recapture joins your pawns into one island, removes the backward pawn and puts a pawn back on the f-file.</p>
+      <p>You are still worse, but Nh6 holds clearly better.</p>
+      <p><b>Next time:</b> When an attacked knight has two retreats, ask which square each one lets it reach next.<br><b>Here:</b> From h6 the knight reaches f5 and hits White’s queen.</p>
       <p class="src">A saved answer, cut to fit, otherwise word for word. Click a move and the board plays it.</p>
     </div>
   </section>
@@ -301,8 +303,16 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 </div>
 
 <div class="row first">
+  <section class="w3" id="who"><h2 class="big">Not for beginners</h2>
+    <p>It is written for club players, rated about 1600 to 2100 over the board. You know what an outpost, a bad bishop and a minority attack are, so the answers use the words and do not teach them. If you are still learning those ideas, this is not the place to start. Come back when your blunders are more sophisticated.</p></section>
+  <section class="w3"><h2>What it looks at, besides tactics</h2>
+    <p>Weak squares and outposts, bad bishops, the bishop pair, open files. Isolated, backward and passed pawns. In endgames, the opposition and rooks behind passed pawns.</p>
+    <p>The Plan tab knows 31 pawn structures by name, from the Carlsbad to the Hedgehog, and lists your side’s usual plans in them.</p></section>
+</div>
+
+<div class="row">
   <section class="w3 punish">
-    <figure><div class="bwrap" data-game="punish"><div class="board" role="img"></div></div><figcaption>White to play and mate in three. You have read the solution. Look surprised.</figcaption></figure>
+    <figure><div class="bwrap" data-game="punish"><div class="board" role="img"></div></div><figcaption>Black attacked the queen with 18...Bf6. White to play and mate in three.</figcaption></figure>
     <div>
       <h2 class="big">Now punish it yourself</h2>
       <p>When the move you explained hands your opponent the better game, the panel offers to let you punish it. It plays the mistake on your lichess board and gives you the other side. You look for the reply, and lichess’s own engine defends and grades your moves. Not in studies.</p>
@@ -352,13 +362,13 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 </div></div>
 
 <!-- Every position of the two saved answers, so the page needs no chess library. test.ts replays them. -->
-<script type="application/json" id="games">{"explain":{"side":"black","shapes":[{"orig":"e7","dest":"f6"}],"lines":{"bad":[{"fen":"r1bq1rk1/1p2b1p1/p5P1/3pQ3/8/2PB4/PP3PP1/R3K2R b KQ - 0 18"},{"san":"Bf6","from":"e7","to":"f6","fen":"r1bq1rk1/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"},{"san":"Rh8+","from":"h1","to":"h8","fen":"r1bq1rkR/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 b Q - 2 19"},{"san":"Kxh8","from":"g8","to":"h8","fen":"r1bq1r1k/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 w Q - 0 20"},{"san":"Qh5+","from":"e5","to":"h5","fen":"r1bq1r1k/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 b Q - 1 20"},{"san":"Kg8","from":"h8","to":"g8","fen":"r1bq1rk1/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 w Q - 2 21"},{"san":"Qh7#","from":"h5","to":"h7","fen":"r1bq1rk1/1p4pQ/p4bP1/3p4/8/2PB4/PP3PP1/R3K3 b Q - 3 21"}],"good":[{"fen":"r1bq1rk1/1p2b1p1/p5P1/3pQ3/8/2PB4/PP3PP1/R3K2R b KQ - 0 18"},{"san":"Bg5","from":"e7","to":"g5","fen":"r1bq1rk1/1p4p1/p5P1/3pQ1b1/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"},{"san":"O-O","from":"e1","to":"g1","fen":"r1bq1rk1/1p4p1/p5P1/3pQ1b1/8/2PB4/PP3PP1/R4RK1 b - - 2 19"},{"san":"Bg4","from":"c8","to":"g4","fen":"r2q1rk1/1p4p1/p5P1/3pQ1b1/6b1/2PB4/PP3PP1/R4RK1 w - - 3 20"},{"san":"Qh2","from":"e5","to":"h2","fen":"r2q1rk1/1p4p1/p5P1/3p2b1/6b1/2PB4/PP3PPQ/R4RK1 b - - 4 20"},{"san":"Bh6","from":"g5","to":"h6","fen":"r2q1rk1/1p4p1/p5Pb/3p4/6b1/2PB4/PP3PPQ/R4RK1 w - - 5 21"}]}},"plan":{"side":"white","shapes":[{"orig":"b2","dest":"b4"},{"orig":"c6","hit":true},{"orig":"b5"},{"orig":"b7","hit":true},{"orig":"b1"}],"lines":{"plan":[{"fen":"2kr3r/pppbqppp/2n5/3p4/3P4/P1Q1PNP1/1P3PP1/R3KB1R w KQ - 0 13"},{"san":"b4","from":"b2","to":"b4","fen":"2kr3r/pppbqppp/2n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 13"},{"san":"a6","from":"a7","to":"a6","fen":"2kr3r/1ppbqppp/p1n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 14"},{"san":"b5","from":"b4","to":"b5","fen":"2kr3r/1ppbqppp/p1n5/1P1p4/3P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 14"},{"san":"axb5","from":"a6","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1p1p4/3P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 15"},{"san":"Bxb5","from":"f1","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1B1p4/3P4/P1Q1PNP1/5PP1/R3K2R b KQ - 0 15"},{"san":"h5","from":"h7","to":"h5","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/R3K2R w KQ - 0 16"},{"san":"Rb1","from":"a1","to":"b1","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/1R2K2R b K - 1 16"},{"san":"Bf5","from":"d7","to":"f5","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/5PP1/1R2K2R w K - 2 17"},{"san":"Rb2","from":"b1","to":"b2","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R b K - 3 17"},{"san":"Rd6","from":"d8","to":"d6","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R w K - 4 18"},{"san":"a4","from":"a3","to":"a4","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R b K - 0 18"},{"san":"Na7","from":"c6","to":"a7","fen":"2k4r/npp1qpp1/3r4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R w K - 1 19"},{"san":"Bd3","from":"b5","to":"d3","fen":"2k4r/npp1qpp1/3r4/3p1b1p/P2P4/2QBPNP1/1R3PP1/4K2R b K - 2 19"},{"san":"Be4","from":"f5","to":"e4","fen":"2k4r/npp1qpp1/3r4/3p3p/P2Pb3/2QBPNP1/1R3PP1/4K2R w K - 3 20"},{"san":"Ne5","from":"f3","to":"e5","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2Pb3/2QBP1P1/1R3PP1/4K2R b K - 4 20"},{"san":"Bxd3","from":"e4","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/2QbP1P1/1R3PP1/4K2R w K - 0 21"},{"san":"Qxd3","from":"c3","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R b K - 0 21"},{"san":"Nc6","from":"a7","to":"c6","fen":"2k4r/1pp1qpp1/2nr4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R w K - 1 22"},{"san":"Qb5","from":"d3","to":"b5","fen":"2k4r/1pp1qpp1/2nr4/1Q1pN2p/P2P4/4P1P1/1R3PP1/4K2R b K - 2 22"}]}},"punish":{"side":"white","shapes":[],"lines":{"bad":[{"fen":"r1bq1rk1/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"}]}}}</script>
+<script type="application/json" id="games">{"explain":{"side":"black","shapes":[{"orig":"g4","dest":"f6"},{"orig":"g4","dest":"h6"}],"lines":{"bad":[{"fen":"r1bq2k1/pp4pp/1bp1p3/3p4/2PPpPn1/1P2P1Q1/PB4BP/R4RK1 b - - 1 18"},{"san":"Nf6","from":"g4","to":"f6","fen":"r1bq2k1/pp4pp/1bp1pn2/3p4/2PPpP2/1P2P1Q1/PB4BP/R4RK1 w - - 2 19"},{"san":"Bh3","from":"g2","to":"h3","fen":"r1bq2k1/pp4pp/1bp1pn2/3p4/2PPpP2/1P2P1QB/PB5P/R4RK1 b - - 3 19"},{"san":"g6","from":"g7","to":"g6","fen":"r1bq2k1/pp5p/1bp1pnp1/3p4/2PPpP2/1P2P1QB/PB5P/R4RK1 w - - 0 20"},{"san":"a4","from":"a2","to":"a4","fen":"r1bq2k1/pp5p/1bp1pnp1/3p4/P1PPpP2/1P2P1QB/1B5P/R4RK1 b - - 0 20"},{"san":"Nh5","from":"f6","to":"h5","fen":"r1bq2k1/pp5p/1bp1p1p1/3p3n/P1PPpP2/1P2P1QB/1B5P/R4RK1 w - - 1 21"},{"san":"Qg5","from":"g3","to":"g5","fen":"r1bq2k1/pp5p/1bp1p1p1/3p2Qn/P1PPpP2/1P2P2B/1B5P/R4RK1 b - - 2 21"}],"good":[{"fen":"r1bq2k1/pp4pp/1bp1p3/3p4/2PPpPn1/1P2P1Q1/PB4BP/R4RK1 b - - 1 18"},{"san":"Nh6","from":"g4","to":"h6","fen":"r1bq2k1/pp4pp/1bp1p2n/3p4/2PPpP2/1P2P1Q1/PB4BP/R4RK1 w - - 2 19"},{"san":"Bh3","from":"g2","to":"h3","fen":"r1bq2k1/pp4pp/1bp1p2n/3p4/2PPpP2/1P2P1QB/PB5P/R4RK1 b - - 3 19"},{"san":"Nf5","from":"h6","to":"f5","fen":"r1bq2k1/pp4pp/1bp1p3/3p1n2/2PPpP2/1P2P1QB/PB5P/R4RK1 w - - 4 20"},{"san":"Bxf5","from":"h3","to":"f5","fen":"r1bq2k1/pp4pp/1bp1p3/3p1B2/2PPpP2/1P2P1Q1/PB5P/R4RK1 b - - 0 20"},{"san":"exf5","from":"e6","to":"f5","fen":"r1bq2k1/pp4pp/1bp5/3p1p2/2PPpP2/1P2P1Q1/PB5P/R4RK1 w - - 0 21"}]}},"plan":{"side":"white","shapes":[{"orig":"b2","dest":"b4"},{"orig":"c6","hit":true},{"orig":"b5"},{"orig":"b7","hit":true},{"orig":"b1"}],"lines":{"plan":[{"fen":"2kr3r/pppbqppp/2n5/3p4/3P4/P1Q1PNP1/1P3PP1/R3KB1R w KQ - 0 13"},{"san":"b4","from":"b2","to":"b4","fen":"2kr3r/pppbqppp/2n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 13"},{"san":"a6","from":"a7","to":"a6","fen":"2kr3r/1ppbqppp/p1n5/3p4/1P1P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 14"},{"san":"b5","from":"b4","to":"b5","fen":"2kr3r/1ppbqppp/p1n5/1P1p4/3P4/P1Q1PNP1/5PP1/R3KB1R b KQ - 0 14"},{"san":"axb5","from":"a6","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1p1p4/3P4/P1Q1PNP1/5PP1/R3KB1R w KQ - 0 15"},{"san":"Bxb5","from":"f1","to":"b5","fen":"2kr3r/1ppbqppp/2n5/1B1p4/3P4/P1Q1PNP1/5PP1/R3K2R b KQ - 0 15"},{"san":"h5","from":"h7","to":"h5","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/R3K2R w KQ - 0 16"},{"san":"Rb1","from":"a1","to":"b1","fen":"2kr3r/1ppbqpp1/2n5/1B1p3p/3P4/P1Q1PNP1/5PP1/1R2K2R b K - 1 16"},{"san":"Bf5","from":"d7","to":"f5","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/5PP1/1R2K2R w K - 2 17"},{"san":"Rb2","from":"b1","to":"b2","fen":"2kr3r/1pp1qpp1/2n5/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R b K - 3 17"},{"san":"Rd6","from":"d8","to":"d6","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/3P4/P1Q1PNP1/1R3PP1/4K2R w K - 4 18"},{"san":"a4","from":"a3","to":"a4","fen":"2k4r/1pp1qpp1/2nr4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R b K - 0 18"},{"san":"Na7","from":"c6","to":"a7","fen":"2k4r/npp1qpp1/3r4/1B1p1b1p/P2P4/2Q1PNP1/1R3PP1/4K2R w K - 1 19"},{"san":"Bd3","from":"b5","to":"d3","fen":"2k4r/npp1qpp1/3r4/3p1b1p/P2P4/2QBPNP1/1R3PP1/4K2R b K - 2 19"},{"san":"Be4","from":"f5","to":"e4","fen":"2k4r/npp1qpp1/3r4/3p3p/P2Pb3/2QBPNP1/1R3PP1/4K2R w K - 3 20"},{"san":"Ne5","from":"f3","to":"e5","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2Pb3/2QBP1P1/1R3PP1/4K2R b K - 4 20"},{"san":"Bxd3","from":"e4","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/2QbP1P1/1R3PP1/4K2R w K - 0 21"},{"san":"Qxd3","from":"c3","to":"d3","fen":"2k4r/npp1qpp1/3r4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R b K - 0 21"},{"san":"Nc6","from":"a7","to":"c6","fen":"2k4r/1pp1qpp1/2nr4/3pN2p/P2P4/3QP1P1/1R3PP1/4K2R w K - 1 22"},{"san":"Qb5","from":"d3","to":"b5","fen":"2k4r/1pp1qpp1/2nr4/1Q1pN2p/P2P4/4P1P1/1R3PP1/4K2R b K - 2 22"}]}},"punish":{"side":"white","shapes":[],"lines":{"mate":[{"fen":"r1bq1rk1/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K2R w KQ - 1 19"},{"san":"Rh8+","from":"h1","to":"h8","fen":"r1bq1rkR/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 b Q - 2 19"},{"san":"Kxh8","from":"g8","to":"h8","fen":"r1bq1r1k/1p4p1/p4bP1/3pQ3/8/2PB4/PP3PP1/R3K3 w Q - 0 20"},{"san":"Qh5+","from":"e5","to":"h5","fen":"r1bq1r1k/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 b Q - 1 20"},{"san":"Kg8","from":"h8","to":"g8","fen":"r1bq1rk1/1p4p1/p4bP1/3p3Q/8/2PB4/PP3PP1/R3K3 w Q - 2 21"},{"san":"Qh7#","from":"h5","to":"h7","fen":"r1bq1rk1/1p4pQ/p4bP1/3p4/8/2PB4/PP3PP1/R3K3 b Q - 3 21"}]}}}</script>
 <script>
 const GAMES = JSON.parse(document.getElementById('games').textContent), still = matchMedia('(prefers-reduced-motion: reduce)');
 const START = {
-  explain: ['Black to play', 'Black went 18...Bf6, the arrow. It gets mated in three.'],
+  explain: ['Black to play', 'Which retreat? Black went 18...Nf6.'],
   plan: ['White to play', 'The first move is the arrow: 13.b4.'],
-}, NOTE = { 'good 1': 'The engine’s move, +2.69 for Black.', 'plan 1': 'The first move of the plan.' };
+}, NOTE = { 'good 1': 'The engine’s move. On the rim, and not dim.', 'plan 1': 'The first move of the plan.' };
 
 function draw(box, game, fen) {
   const el = box.querySelector('.board'), rows = fen.split(' ')[0].split('/').map(r => r.replace(/\d/g, n => '.'.repeat(+n)));
@@ -413,15 +423,15 @@ for (const box of document.querySelectorAll('.dia')) {
   reset.onclick = () => { show(first, 0); next.focus(); };
   show(first, 0);
 }
-{ const box = document.querySelector('[data-game=punish]'), g = GAMES.punish, el = draw(box, g, g.lines.bad[0].fen); el.setAttribute('aria-label', 'Chess diagram from White’s side, after 18...Bf6. White to play.' + el.men); }
+{ const box = document.querySelector('[data-game=punish]'), g = GAMES.punish, el = draw(box, g, g.lines.mate[0].fen); el.setAttribute('aria-label', 'Chess diagram from White’s side, after 18...Bf6. White to play.' + el.men); }
 
 const sol = document.querySelector('.sol'), turnButton = document.querySelector('.turn');
 function turn(on) { sol.classList.toggle('turned', on); turnButton.lastChild.textContent = on ? 'Turn it back' : 'Turn the page round'; }
 turnButton.onclick = () => { const on = !sol.classList.contains('turned'); turn(on); if (on) playOnce(); };
 let playing, played;
-function playOnce() { // the first turn plays the blunder's line on the diagram; any press or key stops it
+function playOnce() { // the first turn plays the better move's line on the diagram; any press or key stops it
   if (played || still.matches || sol.querySelector('[aria-current]')) return;
-  const moves = [...sol.querySelectorAll('[data-m^=bad]')]; played = true;
+  const moves = [...sol.querySelectorAll('[data-m^=good]')]; played = true;
   playing = setInterval(() => { moves.shift().click(); if (!moves.length) clearInterval(playing); }, 900);
 }
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => clearInterval(playing));
