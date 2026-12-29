@@ -24,7 +24,7 @@ export const stepModels = (pick: string): StepModels => {
 };
 
 /** The sheet legend: what each fact sheet field and label means. The judge gets it too, so put new writing rules in
-    manner(), where a rule under A/B test cannot bias the judge. */
+    MANNER, where a rule under A/B test cannot bias the judge. */
 export const LEGEND = `You are a chess coach for club players (rated about 1600-2100 over the board).
 You get facts from two engines about one position and two candidate moves:
 - "latest_sf_eval" and "line_with_evals" come from the latest Stockfish. They are the truth about which move is better.
@@ -430,13 +430,12 @@ ${lines}
 - In a "line_with_evals" each move is tagged "you" or "opp" and followed by labels in [ ] and the eval after it. The labels
   are board facts. The first moves of a line are the most reliable.`;
 
-/** How both writers write; `misses` is what the reader needs from this text besides the opponent's best reply. */
-const manner = (misses: string) => `How to write:
+const MANNER = `How to write:
 - At most ${MAX_WORDS} words, fewer when the position is clear. The player reads this beside the board: short sentences, short
   paragraphs or a few bullets, the main point of each in bold, no headings. Say each thing once. One line of moves for the main
   point and at most one more; leave out side variations and anything this player can see alone.
 - Your reader calculates a few moves ahead and knows the standard ideas and their names. Do not explain the names. What
-  this reader misses is the opponent's best reply and ${misses}.
+  this reader misses is the opponent's best reply and what each side is really playing for.
 - Lines: move numbers with no space after the dot ("14...Rfe8 15.Nbd2 Ne7"), 2 to 6 moves, from the engine lines. The
   player sees the board before any move, so name the moves that lead to anything later.
 - Who is better, what wins or loses material, and which move is good or bad come from the engine lines, never from your own
@@ -468,7 +467,7 @@ What a good answer holds, in the order that suits the position:
 - What to play instead and why it works, with its line; or, when the move is best, why the natural alternative is weaker.
 - What the position asks for from here: what you should aim for, and what the opponent wants.
 
-${manner('what each side is really playing for')}
+${MANNER}
 ${positions(PROPOSER)}
 
 ${CHECK_LINES}
@@ -487,13 +486,10 @@ What a good answer holds, in the order that suits the position:
 - Who stands better and what that rests on: material, pawns, kings, the activity of the pieces.
 - What to play now and why, with the line and the opponent's best reply. When something is forcing, that comes first.
 - Your plan after that: which pieces go where, which pawn moves, what to aim at, what to trade or keep.
-  When a concrete threat or reply of the opponent's changes your moves, name it in the same breath as your move that meets it.
+- The opponent's plan, and how yours meets it.
 - Another good move from the engine's list when it is a real choice, and what is different about it; or a natural move that fails.
 
-The player asked for their own plan only. Do not describe the opponent's plan: no paragraph, bullet or bold point about what
-the opponent wants or will do next, beyond the replies and threats that your own moves answer.
-
-${manner('what your own moves are really playing for')}
+${MANNER}
 ${positions(PLANNER)}
 
 ${CHECK_LINES}

@@ -65,7 +65,6 @@ assert.deepEqual(links(linkMoves('1.e4 e5 2.Nf3 and 1...e5 2.Nc3, not 1...e5.', 
   ['1.e4: e4', 'e5: e4 e5', '2.Nf3: e4 e5 Nf3', '1...e5: d4 e5', '2.Nc3: d4 e5 Nc3']);
 // the writers' prompts ask for the board checks after the text, and an answer for the "Next time:" line before them
 assert.ok([systemFor(), PLAN_SYSTEM].every(p => p.includes(CHECKS_MARK)) && systemFor().includes('Next time:') && !PLAN_SYSTEM.includes('Next time:'));
-assert.ok(PLAN_SYSTEM.includes("Do not describe the opponent's plan") && !PLAN_SYSTEM.includes('each side is really playing for')); // Find plan is for the side to move only
 assert.ok(!LEGEND.includes('\nRules:'));
 // the legend quotes every label kind's wording (it wraps lines, so match across whitespace); a sample is the placeholders
 const legend = LEGEND.replace(/\s+/g, ' ');
