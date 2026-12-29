@@ -5,10 +5,10 @@ The icon source is `icon.svg`; the PNGs in `extension/icons/` are rendered from 
 
 ## Store listing
 
-**Name** (from the manifest, max 75 characters): chess-explain: AI coach that explains lichess moves
+**Name** (from the manifest, max 75 characters): chess-explain: AI chess coach for club players on lichess
 
 **Summary** (from the manifest, max 132 characters):
-Explains in plain words why a lichess move was a blunder. Stockfish runs in your browser. Needs an Anthropic or OpenRouter API key.
+For club players, 1600-2100 OTB: why the engine's move is better, and what to plan. Needs an Anthropic or OpenRouter API key.
 
 **Category:** Education
 
@@ -19,11 +19,23 @@ Explains in plain words why a lichess move was a blunder. Stockfish runs in your
 Lichess shows you the engine's best move. chess-explain tells you why that move, and not the one you
 played.
 
+It is written for club players, rated about 1600 to 2100 over the board. You know what an outpost, a bad
+bishop and a minority attack are, so the answers use those words and do not stop to explain them. They
+spend the space on the critical line, the opponent's best reply, and the positional reason behind a quiet
+move. If you are still learning those ideas, this is not the place to start.
+
+What it looks at, besides tactics:
+- Weak squares and outposts, bad bishops, the bishop pair, open files.
+- Isolated, backward, doubled and passed pawns, and pawn islands.
+- 31 named pawn structures, such as the Carlsbad, the Hedgehog and the Maroczy bind, with the usual plans
+  for your side.
+- In endgames: the opposition, the more central king, and rooks behind passed pawns.
+
 Open a finished game, a study or the analysis board on lichess, and click the chess-explain icon in the
 Chrome toolbar. Go to the position just before the move you want explained and click Explain. The panel
 compares the engine's top move with the next move of the game, or with a move of your own: play it on the
-board, or type it. You get a short answer in plain language: the tactic that refutes the move, the threat
-it ignored, or the positional reason the other move is better.
+board, or type it. You get a short answer: the tactic that refutes the move, the threat it ignored, or the
+positional reason the other move is better.
 
 An explanation ends with something to take to your next game: a thinking habit or a rule of thumb, and
 how it applies on this board. When the two moves are about equally good, it says so instead of making up
@@ -75,8 +87,8 @@ If it helps you, you can support it on Ko-fi: https://ko-fi.com/anavalo
 
 chess-explain is not affiliated with lichess, Stockfish, Anthropic or OpenRouter.
 
-**Screenshots:** both 1280×800, in this order: an explanation (`screenshot.png`) and a plan
-(`screenshot-plan.png`).
+**Screenshots:** both 1280×800, in this order: a plan (`screenshot-plan.png`), because it shows the
+positional side first, and an explanation (`screenshot.png`).
 
 **Small promo tile** (optional): 440×280.
 

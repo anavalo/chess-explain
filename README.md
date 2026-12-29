@@ -6,6 +6,8 @@
 
   Lichess tells you your move was a blunder. chess-explain tells you why.
   <br>
+  For club players, rated about 1600 to 2100 over the board.
+  <br>
   <strong>[Install from the Chrome Web Store][store-link]</strong>
   <br>
   <br>
@@ -40,6 +42,19 @@ them into a few sentences a human can use.
 
 There is no server of ours anywhere: the engines run on your machine, and the only calls leave your
 browser for Anthropic or OpenRouter (the explanation) and lichess (the fair-play check).
+
+## Who it is for
+
+Club players, rated about 1600 to 2100 over the board. You already know what an outpost, a bad bishop and a
+minority attack are. What you want to know is why this quiet rook move is better than your quiet rook move.
+
+So the answers use the vocabulary and do not teach it. They spend their 150 words on the critical line, the
+opponent's best reply and the positional reason: a square no pawn can cover any more, a bishop shut in by its own
+pawns, the pawn break the position is waiting for. In 31 named pawn structures, from the Carlsbad to the Hedgehog, the
+Plan tab lists your side's usual plans.
+
+If you are still learning those ideas, this is not the place to start. Come back when your blunders are more
+sophisticated.
 
 ## How it works
 

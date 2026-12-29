@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>chess-explain: why your lichess move was a blunder</title>
-<meta name="description" content="A free Chrome side panel for lichess. It explains in plain words why the engine’s move beats yours, and looks for a plan when there is no blunder to explain.">
+<title>chess-explain: a lichess coach for club players</title>
+<meta name="description" content="A free Chrome side panel for lichess. For club players, about 1600 to 2100 over the board: why the engine’s move beats yours, and a plan when there is no blunder to explain.">
 <link rel="canonical" href="https://chess-explain.com/">
 <meta property="og:title" content="Lichess says blunder. chess-explain says why.">
-<meta property="og:description" content="A free, open source Chrome side panel for lichess. Stockfish finds the facts, Claude puts them into a few sentences.">
+<meta property="og:description" content="A free, open source Chrome side panel for club players on lichess, rated about 1600 to 2100 over the board. It explains the engine’s move and finds you a plan.">
 <meta property="og:image" content="https://chess-explain.com/card.jpg">
 <meta property="og:url" content="https://chess-explain.com/">
 <meta name="twitter:card" content="summary_large_image">
@@ -206,7 +206,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 <div class="sheet"><div class="in">
 <header>
   <div class="mast">
-    <p class="ear"><b>Free</b>Open source, GPL-3.0. For Chrome on desktop.</p>
+    <p class="ear"><b>For club players</b>Rated about 1600 to 2100 over the board.</p>
     <p class="name">chess-explain</p>
     <p class="ear"><b>Bring your own key</b>It needs your own API key, from Anthropic or OpenRouter.</p>
   </div>
@@ -226,7 +226,7 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 
 <div class="page">
   <div class="lead">
-    <p class="stand">chess-explain is a free Chrome side panel for lichess. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It looks for a plan.</p>
+    <p class="stand">chess-explain is a free Chrome side panel for lichess, made for club players, about 1600 to 2100 over the board. It tells you what was wrong with your move, so next time you can blunder in a new and more interesting way. No blunder? It looks for a plan.</p>
     <h2>Bishop hits queen, forgets king</h2>
     <p><span class="nb">18...Bf6</span> attacks the queen. It also gets mated in three. The engine wanted <span class="nb">18...Bg5</span>, which leaves Black well ahead, and lichess will show you that much. Stockfish knows why it’s better. Stockfish is not telling.</p>
   </div>
@@ -301,6 +301,14 @@ html:not(.js) :is(.turn, .dia, .punish figure) { display: none; } html:not(.js) 
 </div>
 
 <div class="row first">
+  <section class="w3" id="who"><h2 class="big">Not for beginners</h2>
+    <p>It is written for club players, rated about 1600 to 2100 over the board. You know what an outpost, a bad bishop and a minority attack are, so the answers use the words and do not teach them. If you are still learning those ideas, this is not the place to start. Come back when your blunders are more sophisticated.</p></section>
+  <section class="w3"><h2>What it looks at, besides tactics</h2>
+    <p>Weak squares and outposts, bad bishops, the bishop pair, open files. Isolated, backward and passed pawns. In endgames, the opposition and rooks behind passed pawns.</p>
+    <p>The Plan tab knows 31 pawn structures by name, from the Carlsbad to the Hedgehog, and lists your side’s usual plans in them.</p></section>
+</div>
+
+<div class="row">
   <section class="w3 punish">
     <figure><div class="bwrap" data-game="punish"><div class="board" role="img"></div></div><figcaption>White to play and mate in three. You have read the solution. Look surprised.</figcaption></figure>
     <div>
