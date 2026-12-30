@@ -6,7 +6,7 @@
 // answers, the engines, the task and the reasons kept for later moves.
 
 import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
-import { closed } from './closing.ts';
+import { closedPlan, whole } from './closing.ts';
 import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, stepModels } from './prompt.ts';
 import { structureText } from './structures.ts';
@@ -196,8 +196,8 @@ export function sheetCache() {
     after a deeper read when `depth` is on. `llm(system, facts, model, onText)` is one LLM call: ask() with the key, or a
     test stub. `model` is a pick (see stepModels): its ideas model makes the deeper read, its writer the text. `onStep(words)` hears which call comes next; `onText` streams the explainer's text (see ask). `recent`:
     reasons given for earlier moves of the line (see gameReasons); when there are any, the explainer's facts (never the
-    proposer's) end with them as "recent_reasons". The text comes with its closing line (closed() in closing.ts): the
-    ideas model picks a rule line beside the writer. Returns {text, facts, concepts, read, shapes}: facts as the explainer saw them;
+    proposer's) end with them as "recent_reasons". The text ends with the advice line the
+    writer wrote ("Next time:"). Returns {text, facts, concepts, read, shapes}: facts as the explainer saw them;
     concepts, the verified concepts (null when none held); read, whether the proposer's reply held a claim list, and
     shapes, explainShapes() for the text (both undefined when no deeper read ran). */
 export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, { model = MODEL, depth = false, recent = null, onStep = () => {}, onText, questions }: AnswerOptions = {}): Promise<Answer> {
@@ -211,10 +211,11 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     onStep('Looking for positional ideas');
     ({ facts, concepts, held, read } = await withConcepts(facts, llm, ideas));
   }
-  const sheet = facts; // the picker's, like the proposer's: no recent reasons
+  const sheet = facts; // without the recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
   onStep('Asking the model');
-  const text = await closed(hear => writeAnswer(facts, llm, writer, hear, questions), sheet, llm, ideas, onText);
+  const text = whole(await writeAnswer(facts, llm, writer, onText, questions));
+  onText?.(text); // checked, so it can differ from the last piece streamed
   return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
 }
 
@@ -283,7 +284,7 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
 
 /** The plan for a plan sheet, as answer() is for a fact sheet: the plan ideas of `model`'s ideas model (a pick, see
     stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. When none held the writer goes by the engine's
-    lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closed() in
+    lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closedPlan() in
     closing.ts): beside the writer, the ideas model picks a rule line for a positional plan. Returns {text, facts,
     ideas}. The eval starts here from a saved sheet. */
 export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, onStep = () => {}, questions }: PlanOptions = {}): Promise<PlanAnswer> {
@@ -296,7 +297,7 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
   if (!read) throw new Error('Could not read the plan ideas in the reply.');
   const facts = { ...planned, also_good };
   onStep('Asking the model');
-  return { text: await closed(() => writePlan(facts, llm, by.writer, questions), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
+  return { text: await closedPlan(() => writePlan(facts, llm, by.writer, questions), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are

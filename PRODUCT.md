@@ -98,8 +98,6 @@ Other product facts:
   decisive point more often.
 - `eval-sets/club-60.json`: 60 quiet positions from rapid and classical lichess games between players rated 1900-2350
   there, roughly 1600-2100 over the board.
-- The rule line on 39 positions from Silman's *How to Reassess Your Chess*: the book's reason given
-  in 34 of 78 answers, up from 14, with no clear rise in false claims (README, How it works).
 - Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation, and by estimate 4 to 6 more
   with Ask Stockfish. Fable 5.2 costs twice as much per token; the default split pays that on the ideas call only.
   Neither was measured (README, Cost).

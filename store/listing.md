@@ -38,8 +38,8 @@ compares the engine's top move with the next move of the game, or with a move of
 board, or type it. You get a short answer: how bad the move is, the tactic that refutes it, the threat it
 ignored or the positional reason the other move is better, and what each side wants next.
 
-An explanation ends with something to take to your next game: a thinking habit or a rule of thumb, and
-how it applies on this board. When the two moves are about equally good, it says so instead of making up
+An explanation ends with something to take to your next game: a thinking habit, and what it would
+have shown on this board. When the two moves are about equally good, it says so instead of making up
 a reason.
 
 Click a blue move in the answer to play its line on the lichess board. "Back to position" takes you back.
