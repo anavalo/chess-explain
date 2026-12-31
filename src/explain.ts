@@ -176,7 +176,7 @@ export interface PlanFacts {
 
 export const NODES = 2_000_000;
 const THREADS = 1; // one search thread: a node-limited search then gives the same lines every run
-const EQUAL_GAP = 0.3; // pawns; below this both moves are called equal and the LLM is skipped
+export const EQUAL_GAP = 0.3; // pawns; below this both moves are called equal and the LLM is skipped
 const ALSO_GAP = 0.1; // pawns; a plan names the engine's second move as "about as good" below this
 export const DECLINED = '(the model declined to answer)';
 const LEAF_PLIES = 6; // SF 15 terms are measured within this many plies of each line

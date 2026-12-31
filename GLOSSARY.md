@@ -99,11 +99,11 @@ What the user gets for one plan sheet: who stands better, the move to play and w
 _Avoid_: answer (that one explains two moves)
 
 **Pawn structure**:
-A named arrangement of both sides' pawns (isolated queen pawn, Carlsbad), recognised on the board alone. One entry of the list in `src/structures.ts`.
+An arrangement of both sides' pawns with a name (isolated queen pawn, Carlsbad) or a wider type of centre (open d-file), recognised on the board alone. One entry of the list in `src/structures.ts`.
 _Avoid_: formation, pawn feature (a feature is one side's single fact)
 
 **Usual plans**:
-What the side to move generally aims for in a pawn structure, shown with the plan and taken from a fixed list, without the engines or the model. Only the plans the board still allows are shown.
+What the side to move generally aims for in a pawn structure, shown with the plan and taken from a fixed list, without the model. Only the plans the board still allows are shown, and the engine's lines only mark those they carry out.
 _Avoid_: plan (that is written for the one position), plan idea
 
 ## Panel

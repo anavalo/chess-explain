@@ -5,16 +5,17 @@
 // result the panel shows out. panelRequests() is the one door for the panel's requests: fair play first, then the saved
 // answers, the engines, the task and the reasons kept for later moves.
 
-import { DECLINED, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
+import { DECLINED, EQUAL_GAP, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
 import { closedPlan, whole } from './closing.ts';
 import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, stepModels } from './prompt.ts';
-import { structureText } from './structures.ts';
+import { structureBox } from './structures.ts';
 import { winChance, writeAnswer, writePlan } from './writer.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine, TopLines } from './explain.ts';
 import { engineQuestions } from './questions.ts';
 import type { Questions } from './questions.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
+import type { StructureBox } from './structures.ts';
 import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
 // ---- types ----
@@ -58,7 +59,7 @@ export interface TaskResult {
   note: string | null;
   shapes: BoardShapes | null;
   equal?: boolean;
-  structure?: string | null;
+  structure?: StructureBox | null;
 }
 /** The Explain task's request: the position, the move compared, lichess's top move (UCI) and the game's repetitions. */
 export interface MoveRequest { fen: string; move: string; best?: string | null; history?: History | null }
@@ -101,8 +102,8 @@ export interface ExplainHooks { onStep?: OnStep; onSheet?: (rows: ResultRow[], l
 export interface ExplainGot { result: TaskResult; saved: boolean; b: BoardPosition; again: Again | null; ahead: Promise<void> }
 /** panelRequests' plan() options. */
 export interface PlanAsk { model?: string; ask?: boolean; at?: { fen: string; path: string } | null }
-/** panelRequests' plan() callbacks: `onStructure` hears the position's structure text (see structureText), when it has one. */
-export interface PlanHooks { onStep?: OnStep; onStructure?: (text: string, b: BoardPosition) => void }
+/** panelRequests' plan() callbacks: `onStructure` hears the position's structure box (see structureBox), when it has one. */
+export interface PlanHooks { onStep?: OnStep; onStructure?: (box: StructureBox, b: BoardPosition) => void }
 /** What panelRequests' plan() resolves to (null when another request runs). */
 export interface PlanGot { result: TaskResult; b: BoardPosition }
 
@@ -225,8 +226,8 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
     compared move the player may punish from the other side (see punishable). text: the answer or
     the plan (markdown). lines: the sheet lines a move link in the text may play, each from the request's position.
     note: a sentence under the text, or null. shapes: for the lichess board, by position, or null when there are none. equal: true on Explain's
-    about-equal verdict, where the panel offers Find plan for the position. structure: Find plan's second text, the usual
-    plans in the position's pawn structure (markdown, see structureText), or null when it has no named one. */
+    about-equal verdict, where the panel offers Find plan for the position. structure: Find plan's box on the
+    position's pawn structure (see structureBox), or null when it has no named one. */
 const row = (kind: ResultRow['kind'], label: string, line: Pick<ScoredMove, 'move' | 'latest_sf_eval'>): ResultRow => ({ kind, label, move: line.move, eval: line.latest_sf_eval });
 /** The compared move hands the opponent the better game: it costs at least 10 points of win chance, in a position not
     lost before it, and leaves the player under 45. On 300 club mistakes: 70% of them, and 1 of 300 other moves. */
@@ -305,15 +306,18 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
     `opts` go to planAnswer(). */
 export async function findPlan(engines: Engines, fen: string, llm: Llm, { history, sheet: build = (e, at, h) => planFacts(e, at, NODES, h), ...opts }: FindPlanOptions = {}): Promise<Planned> {
   const a = await planAnswer(await build(engines, fen, history), llm, opts);
-  const { best, also_good, side_to_move, plan_kind } = a.facts;
+  const { best, also_good, side_to_move, plan_kind, top } = a.facts;
+  // the other lines count for the structure's plans when they are about as good as the best one
+  const evals = (top?.best_lines ?? []).map(l => parseFloat(l.eval)), near = topAsLines(fen, top).filter((_, i) => evals[0] - evals[i] < EQUAL_GAP);
+  const structure = structureBox(position(fen), [best.line_with_evals, ...near]);
   return { ...a, result: {
     head: { label: `Plan for ${side_to_move}`, pill: plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
     rows: [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
     text: a.text,
     lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top, opts.questions?.seen)].filter((l): l is string => !!l),
     note: null,
-    shapes: [[fen, planShapes(a.facts, a.ideas, a.text)]],
-    structure: structureText(position(fen), best.line_with_evals),
+    shapes: [[fen, planShapes(a.facts, a.ideas, a.text)], ...structure?.there ?? []],
+    structure,
   } };
 }
 
@@ -486,7 +490,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       if (at) await board.play(at.fen, at.path, []);
       const b = await board.read();
       await fairPlay(b.user, onStep);
-      const structure = onStructure && structureText(position(b.fen));
+      const structure = onStructure && structureBox(position(b.fen));
       if (structure) onStructure(structure, b);
       const e = await started(onStep);
       onStep("Finding the engine's plan");

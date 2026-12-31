@@ -44,8 +44,8 @@ good, the product says so instead of manufacturing a reason. There is no server 
   writes, at the cost of one more model reply and several seconds.
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
-- In a known pawn structure, Find plan also names it and lists the usual plans of the side to move, from a fixed
-  list and the board alone.
+- In a known pawn structure, Find plan also names it, says what it is about and lists the usual plans of the side to move,
+  from a fixed list and the board alone. The engine's lines then mark the plans they carry out and the structure they lead to.
 - Setup needs an API key from Anthropic or OpenRouter, entered once in the panel's settings.
 
 ## Capabilities and Constraints

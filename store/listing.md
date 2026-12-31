@@ -28,8 +28,8 @@ What it looks at, besides tactics:
 - Weak squares and outposts, bad bishops, the bishop pair, open files.
 - Piece trades: which pieces come off, what is left after them, and whether you want that.
 - Isolated, backward, doubled and passed pawns, and pawn islands.
-- 31 named pawn structures, such as the Carlsbad, the Hedgehog and the Maroczy bind, with the usual plans
-  for your side.
+- 43 pawn structures, such as the Carlsbad, the Hedgehog and the Maroczy bind: what each is about, and the
+  usual plans for your side.
 - In endgames: the opposition, the more central king, and rooks behind passed pawns.
 
 Open a finished game, a study or the analysis board on lichess, and click the chess-explain icon in the
