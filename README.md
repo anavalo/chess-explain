@@ -50,8 +50,8 @@ minority attack are. What you want to know is why this quiet rook move is better
 
 So the answers use the vocabulary and do not teach it. They spend their 180 words on the critical line, the
 opponent's best reply and the positional reason: a square no pawn can cover any more, a bishop shut in by its own
-pawns, the pawn break the position is waiting for. In 31 named pawn structures, from the Carlsbad to the Hedgehog, the
-Plan tab lists your side's usual plans.
+pawns, the pawn break the position is waiting for. In 43 pawn structures, from the Carlsbad to the Hedgehog, the
+Plan tab says what the structure is about and lists your side's usual plans.
 
 If you are still learning those ideas, this is not the place to start. Come back when your blunders are more
 sophisticated.
@@ -132,12 +132,22 @@ Sometimes there is no blunder to explain, only a position and the question of wh
    picks at most one rule from a fixed list of 237 and backs it with board checks; the extension drops the rule when a
    check does not hold. A tactical plan gets none, and no call.
 
-When the position has a well-known pawn structure (an isolated queen pawn, the Carlsbad, a French pawn chain, 31 in
-all), a box under the plan names it and lists the usual plans of the side to move. It is there while the engines still
-run: it comes from a fixed list and the board alone, with no engine and no call to the model. A plan is left out when the board no longer allows it (the pawn is gone or
-blocked, the piece is traded), and a pawn move that the engine's line plays is marked. These are the ideas that
-go with the structure, not advice for the exact position; that is the plan above them. In 1,519 rapid and classical lichess games
-between players rated 1900-2350 there, about 6 in 10 had such a structure at some point from move 10 to move 30.
+When the position has a known pawn structure, a box under the plan names it, says what it gives each side, and lists the usual
+plans of the side to move. It knows 43: named ones, such as the isolated queen pawn, the Carlsbad or a French pawn
+chain, and wider types of centre, such as an open d-file, for positions with no such name. The structure, its idea and its plans
+come from a fixed list and the board alone, with no call to the model, so the box is there while the engines still run. A plan is
+left out when the board no longer allows it (the pawn is gone or blocked, the piece is traded). Once the engines are done:
+
+- A plan that Stockfish's line carries out comes first and names the move, a link like the others. If only another line about
+  as good does, the box says that.
+- If the line turns the structure into another one, or gives it up, the box says with which move, and what the new one is about.
+
+**Show it on the board** circles the pawns that make the structure and draws an arrow for each pawn break still possible.
+
+These are the ideas that go with the structure, not advice for the exact position; that is the plan above them. In 4,000
+rapid and classical lichess games between players rated 1900-2350 there, more than 8 in 10 had a structure from the list at some
+point from move 10 to move 30, and about half of the positions did. In 572 other positions from such games, neither side more than 2.5
+pawns ahead, Stockfish's line made a move of a listed plan 26% of the time, against 10% for the same moves where the structure was a different one.
 
 The first move is drawn on the board as a green arrow, and the squares the plan aims at are circled:
 red to attack, green to occupy. They are only drawn, never saved to a study.
@@ -247,7 +257,7 @@ The extension is TypeScript in `src/`, with no UI framework. The model's questio
 | `src/concepts.ts`          | The deeper read: the board checks behind each positional idea the proposer suggests, and their wording on the fact sheet. |
 | `src/closing.ts`           | The closing line: for a plan, the rule picker's call, the rule line it makes and where it goes in the text.   |
 | `src/rules.ts`             | The 237 book rules of thumb a plan's rule line is picked from.             |
-| `src/structures.ts`        | The named pawn structures and the usual plans in them, for Find plan. |
+| `src/structures.ts`        | The pawn structures, what each is about and the usual plans in it, for Find plan. |
 | `src/panel.ts`             | The side panel UI: the settings, the spinners and the rendering of a request's result. |
 | `src/lichess.ts`           | The lichess board: reads the position, plays a line, starts lichess's practice mode, draws arrows and circles. |
 | `src/hold.ts`              | What the panel has drawn and hidden on the lichess boards: per view, during a hunt, and undone when it closes. |

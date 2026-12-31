@@ -6,7 +6,8 @@ import { linkMoves, md } from './md.ts';
 import type { Llm } from './explain.ts';
 import type { Again, ExplainGot, PlanGot, ResultRow, TaskResult } from './request.ts';
 import type { View } from './hold.ts';
-import type { BoardPosition, TabBoard } from './lichess.ts';
+import type { StructureBox } from './structures.ts';
+import type { BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 
 // Each view (Explain, Plan) keeps its own answer; `out` is the one the running request writes to.
 const outs = { explain: document.getElementById('out-explain')!, plan: document.getElementById('out-plan')! };
@@ -184,7 +185,7 @@ async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], 
 }
 
 /** The answer, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. `cls`
-    adds a class: the pawn structure's plans are such a text too, in a box of their own. */
+    adds a class: the pawn structure's box is such a text too. */
 function answerText(text: string, lines: string[], b: BoardPosition, cls = '') {
   const area = out, answer = el('div', `answer ${cls}`.trim(), { html: linkMoves(md(text), lines) });
   answer.onclick = e => {
@@ -221,7 +222,25 @@ function render(result: TaskResult, b: BoardPosition) {
   moveRows(result, b);
   answerText(result.text, result.lines, b);
   if (result.note) el('p', 'note', { text: `${result.note} ` });
-  if (result.structure) answerText(result.structure, result.lines, b, 'card structure');
+}
+
+/** The pawn structure's box: its text (see answerText), then a button that draws the structure on `board` with `shapes`,
+    the plan's own. `shown.on` keeps the button's state from the box shown while the engines run to the plan's. */
+function structureCard(box: StructureBox, lines: string[], b: BoardPosition, board: TabBoard, shapes: BoardShapes, shown: { on: boolean }) {
+  const area = out, card = answerText(box.text, lines, b, 'card structure');
+  if (!box.shapes.length) return;
+  const foot = el('p', 'foot', {}, card), button = el('button', 'link', {}, foot), key = el('small', '', { text: 'Circles: the pawns that make this structure. Arrows: pawn breaks still possible.' }, foot);
+  const draw = () => {
+    button.textContent = shown.on ? 'Hide it on the board' : 'Show it on the board';
+    key.hidden = !shown.on;
+    return hold.draw('plan', board, [...shapes, ...shown.on ? box.shapes : []]);
+  };
+  button.onclick = async () => {
+    shown.on = !shown.on;
+    if (shown.on) await playOn(area, b); // the board may be further down a line
+    await draw();
+  };
+  return draw();
 }
 
 /** The lichess board of the active tab, with its `tab` id; null when that tab is not lichess. */
@@ -304,18 +323,19 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
 
 /** Find plan for the board's position, or for `at`, an about-equal verdict's position: the board goes there first. */
 async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
-  const s = staged();
+  const s = staged(), shown = { on: false };
   let got: PlanGot | null;
   try {
-    got = await requests.plan(board, llm, { model: model(), ask, at }, { onStep: s.step, onStructure: (text, b) => answerText(text, [], b, 'card structure') });
+    got = await requests.plan(board, llm, { model: model(), ask, at }, { onStep: s.step, onStructure: (box, b) => structureCard(box, [], b, board, [], shown) });
   } finally {
     s.done();
   }
   if (!got) return;
   out.replaceChildren();
-  render(got.result, got.b);
+  const { result, b } = got, shapes = result.shapes ?? [];
+  render(result, b);
   say('Plan ready.');
-  await hold.draw('plan', board, got.result.shapes);
+  await (result.structure && structureCard(result.structure, result.lines, b, board, shapes, shown) || hold.draw('plan', board, shapes));
 }
 
 /** One request at a time: Explain or Find plan, each in its own view (`name`). With a key and a lichess board in front,

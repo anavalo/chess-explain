@@ -15,7 +15,7 @@ import {
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
 import { MAX_QUESTIONS, engineQuestions } from './src/questions.ts';
-import { STRUCTURES, structurePlans, structureText } from './src/structures.ts';
+import { STRUCTURES, structureBox, structurePlans } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
@@ -543,6 +543,12 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     'Grünfeld centre': 'pp2pp1p/6p1/8/3PP3/8/P4PPP', 'Queenside majority against kingside majority': 'pp3ppp/4p3/8/8/2P5/PP3PPP',
     'Italian and Spanish centre': '1pp2ppp/p2p4/4p3/4P3/2PP4/PP3PPP', 'Symmetrical centre with an open c-file': 'pp3ppp/4p3/3p4/3P4/4P3/PP3PPP',
     'Exchange French structure': 'pp3ppp/2p5/3p4/3P4/2P5/PP3PPP',
+    'Open d-file, e4 against e5': 'pp3ppp/2p5/4p3/4P3/2P5/PP3PPP', 'Closed centre with a pawn on c5': 'pp3ppp/2p1p3/2Pp4/3P4/4P3/PP3PPP',
+    "Queen's Gambit centre": 'pp3ppp/2p1p3/3p4/2PP4/4P3/PP3PPP', 'Closed centre, d4 against d5': 'pp3ppp/2p1p3/3p4/3P4/2P1P3/PP3PPP',
+    'Closed Sicilian centre': 'pp2pp1p/3p2p1/2p5/4P3/3P2P1/PPP2P1P', 'Broad centre, d4 and e4 against d6': 'ppp2ppp/3pp3/8/3PP3/2P5/PP3PPP',
+    'Half-open centre, e4 against d6': 'ppp2ppp/3p4/8/4P3/8/PPP2PPP', 'Open e-file, d4 against d6': 'ppp2ppp/3p4/8/2PP4/8/PP3PPP',
+    'Open e-file, d5 against d6': 'ppp2ppp/3p4/3P4/2P5/8/PP3PPP', 'Two isolated queen pawns': 'pp3ppp/8/3p4/3P4/8/PP3PPP',
+    'Open d-file': 'pp3ppp/4p3/8/8/4P3/PP3PPP', 'Open centre': 'ppp2ppp/8/8/8/8/PPP2PPP',
   };
   assert.deepEqual(Object.keys(pawns).sort(), STRUCTURES.map(s => s.name).sort());
   const swap = (s: string) => s.replace(/[a-z]/gi, c => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
@@ -551,25 +557,57 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     const board = `r1bqnrk1/${p}/R1BQNRK1`, back = swap(board).split('/').reverse().join('/');
     for (const [side, other] of ['wb', 'bw']) {
       const got = structurePlans(position(`${board} ${side} - - 0 1`)), round = structurePlans(position(`${back} ${other} - - 0 1`));
-      assert.deepEqual([got?.name, round?.name], [name, name]);
-      // where both sides fit the description, White's view is taken, so only the name is compared
-      if (!/Symmetrical centre|Exchange French|Italian/.test(name)) assert.deepEqual(round!.plans.map(x => turn(x.text)), got!.plans.map(x => x.text), name);
+      // an opening's name says so when the colours are reversed, except where both sides fit and White's view is taken
+      const twin = /Symmetrical centre|Exchange French|Italian/.test(name), opening = STRUCTURES.find(s => s.name === name)!.opening;
+      assert.deepEqual([got?.name, round?.name], [name, opening && !twin ? `${name}, colours reversed` : name]);
+      assert.ok(got!.plans.length, `${name}: no plan for ${side}`);
+      assert.doesNotMatch(got!.idea + round!.idea + got!.plans.map(x => x.text).join(), /[{}]/);
+      if (twin) continue;
+      assert.deepEqual(round!.plans.map(x => turn(x.text)), got!.plans.map(x => x.text), name);
+      assert.deepEqual(round!.pawns.map(p => p ^ 56).sort(), [...got!.pawns].sort(), name);
+      // the idea names the sides by colour, so the same one turned round is about the other colour
+      assert.equal(turn(round!.idea).replace(/White|Black/g, c => (c === 'White' ? 'Black' : 'White')), got!.idea, name);
     }
   }
-  // the text: the plans of the side to move alone; a pawn's way starts where it stands; the plan the engine's line plays is marked
+  // the text: the idea, then the plans of the side to move alone; a pawn's way starts where it stands; the plan the
+  // engine's line plays comes first and says so
   const carlsbad = 'r2qr1k1/pp1nbppp/2p2n2/3p4/3P4/1PNBPN2/P1Q2PPP/R4RK1', c5 = /Free the position with c6-c5/;
-  const text = structureText(position(`${carlsbad} w - - 0 12`), '12. you b4 (+0.30) 12... opp Ne4 (+0.30)')!;
-  assert.match(text, /^### Carlsbad structure\n\nWhite's usual plans [^\n]+\n\n- Minority attack: .* The engine's line plays 12\.b4\.\n/);
-  assert.doesNotMatch(text, c5);
-  const blacks = structureText(position(`${carlsbad} b - - 0 12`), '12... you c5 (+0.30) 13. opp b4 (+0.30)')!;
-  assert.match(blacks, /\n\nBlack's usual plans [^]*Free the position with c6-c5.* The engine's line plays 12\.\.\.c5\./);
+  const text = (fen: string, ...lines: string[]) => structureBox(position(fen), lines)!.text;
+  const whites = text(`${carlsbad} w - - 0 12`, '12. you b4 (+0.30) 12... opp Ne4 (+0.30)');
+  assert.match(whites, /^### Carlsbad structure\n\nWhite has the half-open c-file [^\n]+\n\nWhite's usual plans [^\n]+\n\n- Minority attack: .* \*\*Stockfish's line plays 12\.b4\.\*\*\n/);
+  assert.doesNotMatch(whites, c5);
+  assert.match(text(`${carlsbad} w - - 0 12`, '12. you Rac1 (+0.30) 12... opp Ne4 (+0.30)'), /position:\n\n- Use the half-open c-file.* \*\*Stockfish's line plays 12\.Rac1\.\*\*\n- Minority/);
+  const blacks = text(`${carlsbad} b - - 0 12`, '12... you c5 (+0.30) 13. opp b4 (+0.30)');
+  assert.match(blacks, /\n\nBlack's usual plans [^]*Free the position with c6-c5.* \*\*Stockfish's line plays 12\.\.\.c5\./);
   assert.doesNotMatch(blacks, /Minority|b7-b5/); // no enemy pawn on b4 yet
+  // the other good lines count too, where the best one plays none of it; a piece taken on arrival was a trade
+  assert.match(text(`${carlsbad} w - - 0 12`, '12. you h3 (+0.30)', '12. you b4 12... opp a6'), /weak pawn there\. Stockfish likes 12\.b4 about as much as its first choice\./);
+  assert.match(text(`${carlsbad} w - - 0 12`, '12. you h3 (+0.30)', '12. you a3 12... opp a6 13. you b4'), /there\. Stockfish's other line, 12\.a3, plays 13\.b4\./);
+  assert.doesNotMatch(text(`${carlsbad} b - - 0 12`, '12... you Ne4 (+0.30) 13. opp Nxe4 (+0.30) 13... you dxe4 (+0.30)'), /line plays/);
+  assert.match(text(`${carlsbad.replace('2p2n2/3p4/3P4', '2p5/3p4/3Pn3')} b - - 0 12`), /Put a knight on e4 and turn to the kingside\. The half-open e-file helps\. It is there already\./);
+  // where the engine's line leads: another structure that stays, or this one given up; one named for a single ply is not
+  const iqp = text(`${carlsbad} b - - 0 12`, '12... you c5 (+0.30) 13. opp dxc5 (+0.30) 13... you bxc5 (+0.30)');
+  assert.doesNotMatch(iqp, /comes next/); // bxc5 is no move there: the line is read up to it, and dxc5 is half an exchange
+  assert.match(text(`${carlsbad} b - - 0 12`, '12... you c5 (+0.30) 13. opp dxc5 (+0.30) 13... you Nxc5 (+0.30) 14. opp Rfd1 (+0.30)'),
+    /\*\*What comes next:\*\* with 13\.dxc5 Stockfish's line turns this into another structure: Isolated queen pawn\. Black's d5-pawn has no neighbour/);
+  // a position with none of its own gets the one the line leads to, with that one's plans and its pawns on that board
+  const half = 'r2q1rk1/pp2bppp/2p1pn2/3N4/3P4/4PN2/PP3PPP/R1BQKB1R b KQ - 0 9';
+  assert.match(text(half, '9... you exd5 (+0.30) 10. opp Bd3 (+0.30) 10... you Re8 (+0.30)'), /^### Carlsbad structure\n\nStockfish's line leads to this pawn structure with 9\.\.\.exd5\.\n/);
+  assert.match(text(half), /^### Slav structure/); // before the engines have run
+  const tension = 'r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8';
+  assert.equal(structureBox(position(tension)), null);
+  const led = structureBox(position(tension), ['8. you cxd5 (+0.30) 8... opp exd5 (+0.30) 9. you dxc5 (+0.30) 9... opp Bxc5 (+0.30) 10. you Na4 (+0.30)'])!;
+  assert.match(led.text, /^### Isolated queen pawn\n\nStockfish's line leads to this pawn structure with 9\.dxc5\.\n\nBlack's d5-pawn [^]*White's usual plans/);
+  assert.deepEqual([led.shapes, led.there[0][0].split(' ')[0], led.there[0][1][0]], [[], 'r1bq1rk1/pp2bppp/2n2n2/2Pp4/8/2N1PN2/PP2BPPP/R1BQ1RK1', { orig: 'd5', brush: 'blue' }]);
+  // the shapes: the pawns that make the structure circled, an arrow for each pawn break still there
+  assert.deepEqual(structureBox(position(`${carlsbad} w - - 0 12`))!.shapes, [[`${carlsbad} w - - 0 12`, [...['d4', 'd5', 'c6'].map(orig => ({ orig, brush: 'blue' })),
+    { orig: 'b3', dest: 'b5', brush: 'blue' }, { orig: 'e3', dest: 'e4', brush: 'blue' }]]]);
   // a plan whose pawn is gone, or cannot get past another pawn, is not given; nor one for a piece that is off the board
   const plans = (fen: string) => structurePlans(position(fen))!.plans.map(x => x.text).join('\n');
   assert.doesNotMatch(plans('r2qr1k1/pp3ppp/2p5/3p4/3P4/4P3/P4PPP/R2Q1RK1 w - - 0 20'), /Minority|knight/);
   assert.doesNotMatch(plans('r2q1rk1/pp2nppp/2n1p3/8/3P4/2p5/PP3PPP/R1BQ1RK1 w - - 0 15'), /light-squared/);
   // no structure, or too few pieces left for its plans
-  assert.equal(structureText(position(start)), null);
+  assert.equal(structureBox(position(start)), null);
   assert.equal(structurePlans(position('6k1/pp3ppp/4p3/8/3P4/8/PP3PPP/3R2K1 w - - 0 30')), null);
 }
 // Find plan's deeper read: best:N / best_leaf name the plan line's positions; an idea keeps only targets its checks name
@@ -1969,8 +2007,11 @@ try {
   // the plan's result: a head over one row, the engine line to link, the shapes for the board
   assert.deepEqual(plan.result, { head: { label: 'Plan for White', pill: 'Positional' },
     rows: [{ kind: 'best', label: 'first move', move: 'f4', eval: plan.facts.best.latest_sf_eval }],
-    text: 'Push to **f4** with 1.f4.', lines: plan.result.lines, note: null, structure: null,
+    text: 'Push to **f4** with 1.f4.', lines: plan.result.lines, note: null, structure: plan.result.structure,
     shapes: [[quiet, [{ orig: 'f2', dest: 'f4', brush: 'green' }, { orig: 'f4', brush: 'green' }]]] });
+  // its pawn structure's box: the plans are held against the engine's lines
+  assert.match(plan.result.structure!.text, /^### Open d-file\n\nThe d-pawns are gone/);
+  assert.deepEqual(plan.result.structure, structureBox(position(quiet), plan.result.lines));
   // the engine's three best lines link too, each from the same position
   assert.equal(plan.result.lines[0], plan.facts.best.line_with_evals);
   assert.equal(plan.result.lines.length, 4);
