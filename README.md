@@ -147,7 +147,7 @@ left out when the board no longer allows it (the pawn is gone or blocked, the pi
 These are the ideas that go with the structure, not advice for the exact position; that is the plan above them. In 4,000
 rapid and classical lichess games between players rated 1900-2350 there, more than 8 in 10 had a structure from the list at some
 point from move 10 to move 30, and about half of the positions did. In 572 other positions from such games, neither side more than 2.5
-pawns ahead, Stockfish's line made a move of a listed plan 26% of the time, against 10% for the same moves where the structure was a different one.
+pawns ahead, Stockfish's line made a move of a listed plan 26% of the time, against 10% for the same moves in positions with another structure or none.
 
 The first move is drawn on the board as a green arrow, and the squares the plan aims at are circled:
 red to attack, green to occupy. They are only drawn, never saved to a study.
