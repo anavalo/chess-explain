@@ -1,7 +1,8 @@
 // Minimal markdown for the model's answers: paragraphs, - / 1. lists, # headings, **bold**, *italic*, `code`.
 // HTML is escaped first, so the only tags in the output are the ones added here. The closing line (see closing.ts) is a
-// paragraph of its own, class "closing", its leads in bold however they were written.
+// paragraph of its own, class "closing", its leads in bold however they were written. What follows the MORE line is folded.
 import { linePlies } from './explain.ts';
+import { MORE, shown } from './prompt.ts';
 import type { LinePly } from './explain.ts';
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -9,6 +10,11 @@ const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"
 const CLOSING = /^\**(?:Next time|Rule(?: bent)?)\**:/, LEAD = /^\**(Next time|Rule(?: bent)?|Here)\**:\**/;
 
 export function md(text: string): string {
+  const first = shown(text), rest = text.slice(first.length).trim().split('\n').slice(1).join('\n');
+  return block(first) + (rest.trim() && `<details><summary>${MORE}</summary>${block(rest)}</details>`);
+}
+
+function block(text: string): string {
   const esc = (s: string) => s.replace(/[&<>"']/g, c => ESC[c]);
   const inline = (s: string) => esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
