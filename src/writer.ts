@@ -3,9 +3,11 @@
 // ends with board checks behind its claims: a check that fails, or a variation that cannot be played, sends the text back once.
 import { DECLINED, linePlies, play, position, sanToUci, standing } from './explain.ts';
 import { claimsIn, verify } from './concepts.ts';
+import { doubts, resized } from './doubts.ts';
 import { ASK_PLAN, CHECKS_MARK, PLAN_SYSTEM, REPAIR, askSystemFor, systemFor } from './prompt.ts';
 import { parseSan } from './chessops.ts';
 import type { Position } from './chessops.ts';
+import type { Doubts } from './doubts.ts';
 import type { Claim, DeepSheet, IdeaTarget, PlanSheet, Verified } from './concepts.ts';
 import type { Llm, OnText, PlanFacts, SheetLine, TopLines } from './explain.ts';
 import type { ExplainerSheet } from './request.ts';
@@ -21,34 +23,41 @@ export function moveGrade(best: number, compared: number): string {
 
 const RUN = /(\d+)(\.{3}|…|\.)\s*([KQRBN][a-h]?[1-8]?x?[a-h][1-8][+#]?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?[+#]?)/y;
 const NEXT = /[\s,]+(?:(\d+)(\.{3}|…|\.)\s*)?([KQRBN][a-h]?[1-8]?x?[a-h][1-8][+#]?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?[+#]?)[!?]*(?![\w-])/y;
-/** Every variation in `text` that cannot be played: a numbered run of moves must be legal from the position, or from one
-    that a line of the sheet or an earlier variation of the text reaches at that move number. */
-export function badLines(text: string, fen: string, known: string[][]): { run: string; why: string }[] {
+/** A numbered run of moves in a text: where it stands in the text without its asterisks, its moves with their marks ("?", "!"), and the
+    positions it goes through, from each one it can start at, the last reached first. `why` is set when it cannot be played. */
+export interface Run { run: string; from: number; to: number; sans: string[]; marks: string[]; paths: Position[][]; why?: string }
+/** `text` as runsIn() reads it. */
+export const plainText = (text: string) => text.replace(/\*+/g, '');
+/** The variations in `text`: a numbered run of moves must be legal from the position, or from one that a line of the sheet
+    or an earlier variation of the text reaches at that move number. */
+export function runsIn(text: string, fen: string, known: string[][]): Run[] {
   const start = position(fen), at = new Map<number, Position[]>();
   const ply = (p: Position) => p.fullmoves * 2 + (p.turn === 'black' ? 1 : 0);
   const seen = (p: Position) => { const k = ply(p); at.set(k, [...at.get(k) ?? [], p]); };
   const run = (from: Position, sans: string[]) => {
-    let b = from, n = 0;
+    const path = [from];
     for (const s of sans) {
-      const mv = b.isEnd() ? undefined : parseSan(b, s.replace(/[+#]$/, ''));
+      const b = path.at(-1)!, mv = b.isEnd() ? undefined : parseSan(b, s.replace(/[+#]$/, ''));
       if (!mv) break;
-      b = b.clone(); b.play(mv); seen(b); n++;
+      const next = b.clone(); next.play(mv); path.push(next);
     }
-    return n;
+    return path;
   };
   seen(start);
-  for (const sans of known) run(start, sans);
-  const plain = text.replace(/\*+/g, ''), out: { run: string; why: string }[] = [];
+  for (const sans of known) run(start, sans).slice(1).forEach(seen);
+  const plain = plainText(text), out: Run[] = [];
   for (let i = 0; i < plain.length; i++) {
     if (!/\d/.test(plain[i]) || /[\w.]/.test(plain[i - 1] ?? '')) continue;
     RUN.lastIndex = i;
     const m = RUN.exec(plain);
     if (!m) continue;
-    const sans = [m[3]];
+    const sans = [m[3]], marks: string[] = [];
     let k = Number(m[1]) * 2 + (m[2] === '.' ? 0 : 1), end = RUN.lastIndex;
     const first = k;
     for (;;) {
+      const mark = end;
       while (/[!?]/.test(plain[end] ?? '')) end++;
+      marks.push(plain.slice(mark, end));
       NEXT.lastIndex = end;
       const n = NEXT.exec(plain);
       k++;
@@ -56,14 +65,20 @@ export function badLines(text: string, fen: string, known: string[][]): { run: s
       if (!n || n[1] && Number(n[1]) * 2 + (n[2] === '.' ? 0 : 1) !== k) break;
       if (!n[1] && k % 2 === 0) break; // White's move comes with its number
       sans.push(n[3]);
-      end = NEXT.lastIndex;
+      end = NEXT.lastIndex - (/[!?]*$/.exec(n[0])![0].length);
     }
-    const from = at.get(first) ?? [], done = Math.max(0, ...[...from].map(p => run(p, sans)));
-    if (done < sans.length) out.push({ run: plain.slice(i, end), why: from.length ? `${sans[done]} cannot be played there` : 'no line on the sheet reaches that move number' });
+    const starts = [...at.get(first) ?? []], paths = starts.map(p => run(p, sans));
+    for (const p of paths) p.slice(1).forEach(seen);
+    const done = Math.max(0, ...paths.map(p => p.length - 1));
+    out.push({ run: plain.slice(i, end), from: i, to: end, sans, marks, paths: paths.filter(p => p.length > sans.length).reverse(),
+      ...done < sans.length && { why: starts.length ? `${sans[done]} cannot be played there` : 'no line on the sheet reaches that move number' } });
     i = end - 1;
   }
   return out;
 }
+/** Every variation in `text` that cannot be played (see runsIn). */
+export const badLines = (text: string, fen: string, known: string[][]): { run: string; why: string }[] =>
+  runsIn(text, fen, known).flatMap(({ run, why }) => (why ? [{ run, why }] : []));
 
 /** The streamed text up to the checks; an end that may yet grow into their mark is held back too. */
 function beforeChecks(text: string) {
@@ -102,11 +117,18 @@ async function checked(system: string, sent: object, sheet: DeepSheet | PlanShee
   const reply = await llm(system, sent, model, onText && (t => onText(beforeChecks(t))), questions);
   if (!reply || reply === DECLINED) return { text: reply, held: [] };
   const first = read(reply);
-  if (!first.problems.length) return first;
+  // what the engine says of the lines in a text whose writer could ask it; a fair-play refusal or a dead engine leaves the text as it is
+  const weighed = async (text: string): Promise<Doubts> => {
+    const none: Doubts = { problems: [], sizes: [] };
+    return questions ? doubts(runsIn(text, sheet.fen, known()), plainText(text), sheet.fen, known(), questions.weigh).catch(() => none) : none;
+  };
+  const found = await weighed(first.text), problems = [...first.problems, ...found.problems];
+  if (!problems.length) return { ...first, text: resized(first.text, found.sizes) };
   // a second call that fails or declines must not lose the text there is
-  const again = await llm(system + REPAIR, { ...sent, your_first_text: first.text, problems_found: first.problems }, model).catch(() => '');
+  const again = await llm(system + REPAIR, { ...sent, your_first_text: first.text, problems_found: problems }, model).catch(() => '');
   const { text, bad, held } = again && again !== DECLINED ? read(again) : first;
-  return { text: bad.reduce(without, text).replace(/\n{3,}/g, '\n\n').trim(), held };
+  const kept = bad.reduce(without, text).replace(/\n{3,}/g, '\n\n').trim();
+  return { text: resized(kept, (await weighed(kept)).sizes), held };
 }
 
 /** `text` without the sentences that hold the variation `run`. */

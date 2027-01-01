@@ -1,25 +1,30 @@
 // The writer's questions to the engine: a tool it may call before it writes (see ask() in explain.ts), such as "what if
 // Black just takes?". Each question is a few moves played from the position the player sees; the answer is the engine's
 // three best lines there. Limited in number and time, since the engines run on the player's machine and they wait for it.
-import { TOP_NODES, TOP_LINES, bestLines, material, moveNo, play, position, positionAfter, san, sanToUci } from './explain.ts';
+import { TOP_NODES, TOP_LINES, bestLines, material, moveNo, play, position, positionAfter, san, sanToUci, weighOn } from './explain.ts';
 import { makeFen, opposite } from './chessops.ts';
 import type { Engines, History, LlmTool } from './explain.ts';
 import type { Position } from './chessops.ts';
+import type { Weigh } from './doubts.ts';
 
-/** The writer's tool, with the moves of every line it was shown (SAN, from the request's position). */
-export interface Questions extends LlmTool { seen: string[][] }
+/** The writer's tool, with the moves of every line it was shown (SAN, from the request's position), and the engine's word on
+    one position, for the check of the lines in its text (see doubts.ts). */
+export interface Questions extends LlmTool { seen: string[][]; weigh: Weigh }
 /** engineQuestions()'s options. `before` runs before the engines are used, once for the questions of one reply, and throws to
     refuse: the panel's fair-play check. `onAsk` hears each question in the writer's words. */
 export interface QuestionOptions { history?: History | null; before?: () => Promise<unknown>; onAsk?: (question: string) => void }
 
 export const MAX_QUESTIONS = 8, MAX_ROUNDS = 3; // for one answer
 const MAX_MS = 25_000; // engine time for one answer, about: a slow machine gets fewer questions answered
+const WEIGH_NODES = 500_000, MAX_WEIGH_MS = 15_000; // the search per position weighed after the text is written, and the time for all of them
 const MAX_PLIES = 16; // how deep into a line a question may go
 
 /** The tool for one answer about `fen`. Its two engines take the questions of a reply in turn, so two run at once. */
 export function engineQuestions({ sf, sf2 }: Pick<Engines, 'sf' | 'sf2'>, fen: string, { history, before = async () => {}, onAsk = () => {} }: QuestionOptions = {}): Questions {
   const start = positionAfter(fen, history), you = start.turn, seen: string[][] = [];
-  let asked = 0, busy = 0; // busy: ms of waiting for answers, halved since two engines share it
+  let asked = 0, weighed = 0, began = 0, busy = 0; // busy: ms of waiting for answers, halved since two engines share it
+  let checked: Promise<unknown> | null = null;
+  const turns: Promise<any>[] = [Promise.resolve(), Promise.resolve()];
   /** The position after `text`'s moves, with the moves as shown; 'pass' lets the other side move twice. */
   const walk = (text: string) => {
     let pos: Position = start, passed = false;
@@ -64,6 +69,16 @@ export function engineQuestions({ sf, sf2 }: Pick<Engines, 'sf' | 'sf2'>, fen: s
   const allowed = () => (gate ??= before().finally(() => { gate = null; }));
   const tool: Questions = {
     seen,
+    async weigh(pos) {
+      await (checked ??= before()); // once for the whole text
+      const n = weighed++ % 2;
+      // one at a time on each engine, so that none starts when the time is up
+      return turns[n] = turns[n].catch(() => {}).then(() => {
+        began ||= performance.now();
+        if (performance.now() - began > MAX_WEIGH_MS) throw new Error('no time left');
+        return weighOn(n ? sf2 : sf, pos, WEIGH_NODES);
+      });
+    },
     maxRounds: MAX_ROUNDS,
     name: 'ask_engine',
     description: 'Plays moves from the position the player sees, then gives the three best lines there with their evals in pawns from the player\'s view ("you"), who stands better, the FEN and the material balance.',
