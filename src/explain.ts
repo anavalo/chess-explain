@@ -157,11 +157,15 @@ export interface PlanLine {
 }
 /** The engine's second move when it is about as good as the best. */
 export interface AlsoGood { move: string; latest_sf_eval: string; line_with_evals: string }
-/** What planFacts() returns. */
+/** The player's own move on a plan sheet: its score and the best move's (centipawns), and what the player would do next if the
+    opponent passed, the move's own idea; null when it gives check or ends the game. */
+export interface ChosenMove { move: string; cp: number; best_move: string; best_eval: string; best_cp: number; next_if_opponent_passes: string | null }
+/** What planFacts() returns. With `chosen`, `best` is that move and its line, not the engine's first choice. */
 export interface PlanFacts {
   fen: string;
   side_to_move: Side;
   plan_kind: PlanKind;
+  chosen?: ChosenMove;
   position_before_move: PositionBefore;
   imbalances: Imbalances;
   opponent_threat: ThreatFacts | null;
@@ -1294,45 +1298,62 @@ function planKind(pos: Position, score: Score, pv: string[], threatGain: number 
 
 /** The plan sheet for the side to move in `fen`: the engine's best move and its line with labels (on sf only; the
     lichess engine need not be on), what is on the board, the threat, and SF 15's terms where the line turns quiet.
-    `history` as for factSheet. */
-export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes = NODES, history?: History | null): Promise<PlanFacts> {
+    `history` as for factSheet. With `move` (SAN or UCI) it is the sheet for that move, whatever the engine prefers: its line,
+    and what it wants next. */
+export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes = NODES, history?: History | null, move?: string): Promise<PlanFacts> {
   let pos: Position;
   try { pos = positionAfter(fen, history); } catch { throw new Error('invalid position'); }
   if (pos.isEnd()) throw new Error('The game is over here: there is no plan to find.');
   await Promise.all([sf, sf2].map(e => e.until(['ucinewgame', 'isready'], l => l === 'readyok')));
   // the top two moves on sf2, at the same time as the main search: both scores come from one search, so they compare
-  const [[{ score, pv }], two] = await Promise.all([search(sf, pos, nodes), search(sf2, pos, nodes, { multipv: 2 })]);
-  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, score, QUIET_THREAT, pv);
+  const own = move ? parseMove(pos, move) : undefined;
+  let [[{ score, pv }], two] = await Promise.all([search(sf, pos, nodes), search(sf2, pos, nodes, { multipv: 2 })]);
+  const first = { score, pv };
+  if (own && own !== pv[0]) [{ score, pv }] = await search(sf, pos, nodes, { moves: [own] });
+  const [, threat, threatGain] = await opponentThreat(sf, pos, nodes, first.score, QUIET_THREAT, first.pv);
   const { leaf, leafSans } = lineToLeaf(pos, pv);
   const terms = leaf ? (await sf15Terms(sf15, leaf, pos.turn)).terms : {};
   // on the two evals the panel shows side by side; at 0.3 (EQUAL_GAP) it fired on 43% of book positions
   const other = two.find(i => i.pv[0] && i.pv[0] !== pv[0]);
-  const close = other && !('mate' in score) && !('mate' in other.score) && Math.abs(score.cp - other.score.cp) / 100 < ALSO_GAP;
+  const close = !own && other && !('mate' in score) && !('mate' in other.score) && Math.abs(score.cp - other.score.cp) / 100 < ALSO_GAP;
+  const bestLine: PlanLine = {
+    move: san(pos, pv[0]),
+    latest_sf_eval: scoreStr(score),
+    line_with_evals: await lineWithEvals(sf, pos, pv, Math.max(Math.floor(nodes / 10), 100_000)),
+    explained_at_position_after: leafSans.join(' '),
+    explained_fen: leaf ? fenOf(leaf) : null,
+    notes_at_that_position: leaf ? endNotes(leaf, pos.turn) : null,
+    sf15_terms: terms,
+  };
+  const alsoGood = close ? {
+    // ponytail: 8 plies, enough for one sentence on what the move does; longer lines invite claims
+    move: san(pos, other.pv[0]),
+    latest_sf_eval: scoreStr(other.score),
+    line_with_evals: await lineWithEvals(sf, pos, other.pv, Math.max(Math.floor(nodes / 10), 100_000), 8),
+  } : null;
+  const top = await topLines({ sf, sf2 }, pos, own ?? null, Math.min(nodes, TOP_NODES));
   return {
     fen,
     side_to_move: pos.turn === 'white' ? 'White' : 'Black',
     plan_kind: planKind(pos, score, pv, threatGain),
+    ...own && { chosen: await chosenMove(sf, pos, own, cpOf(score), first, nodes) },
     position_before_move: positionBefore(pos),
     imbalances: imbalances(pos),
     opponent_threat: threat,
     material_before_any_move: material(pos, pos.turn),
     values_are_from: "side to move's point of view, in pawns",
-    best: {
-      move: san(pos, pv[0]),
-      latest_sf_eval: scoreStr(score),
-      line_with_evals: await lineWithEvals(sf, pos, pv, Math.max(Math.floor(nodes / 10), 100_000)),
-      explained_at_position_after: leafSans.join(' '),
-      explained_fen: leaf ? fenOf(leaf) : null,
-      notes_at_that_position: leaf ? endNotes(leaf, pos.turn) : null,
-      sf15_terms: terms,
-    },
-    // ponytail: 8 plies, enough for one sentence on what the move does; longer lines invite claims
-    also_good: close ? {
-      move: san(pos, other.pv[0]),
-      latest_sf_eval: scoreStr(other.score),
-      line_with_evals: await lineWithEvals(sf, pos, other.pv, Math.max(Math.floor(nodes / 10), 100_000), 8),
-    } : null,
+    best: bestLine,
+    also_good: alsoGood,
     pawn_pushes_in_line: orNull(pawnPushes(pos, pv, pos.turn).filter(p => p.point).map(p => p.text)),
-    top: await topLines({ sf, sf2 }, pos, null, Math.min(nodes, TOP_NODES)),
+    top,
   };
+}
+
+const IDEA_PLIES = 5; // the player's next three moves: further on the line says more about the pass than about the idea
+/** The player's own move for the plan sheet. Two searches can put it above the engine's first choice: then that is its score too. */
+async function chosenMove(sf: UciLink, pos: Position, own: string, cp: number, first: PvLine, nodes: number): Promise<ChosenMove> {
+  const after = play(pos, own), again = after.isEnd() || after.isCheck() ? null : passed(after);
+  const idea = again && !again.isEnd() ? (await bestLines(sf, again, pos.turn, Math.min(nodes, TOP_NODES), 1))[0] : null;
+  return { move: san(pos, own), cp, best_move: san(pos, first.pv[0]), best_eval: scoreStr(first.score), best_cp: Math.max(cp, cpOf(first.score)),
+    next_if_opponent_passes: idea?.sans.slice(0, IDEA_PLIES).filter((_, i) => i % 2 === 0).join(', then ') ?? null };
 }

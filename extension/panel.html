@@ -70,6 +70,8 @@
   .toggle input:checked { background: var(--fill); }
   .toggle input:checked::before { transform: translateX(14px); }
   #plan { width: 100%; }
+  #own-form { margin-top: 8px; }
+  #own-form button { min-height: 40px; }
 
   .out { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
   .out:empty { display: none; }
@@ -151,9 +153,13 @@
 </section>
 <section data-view="plan" hidden>
   <button id="plan" type="button">Find plan</button>
+  <form id="own-form">
+    <input id="own" placeholder="My move (optional)" aria-label="Your move to plan for, optional" autocomplete="off" spellcheck="false">
+    <button id="own-go" class="quiet">Plan for my move</button>
+  </form>
   <label class="toggle"><span>Ask Stockfish <small>the model tries moves and checks its lines: slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   <div id="out-plan" class="out"></div>
-  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.</p>
+  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.<br><br>Have a move in mind? <b>Plan for my move</b> finds a plan that goes with it, even when it is not the best move: play it on the board, or type it above.</p>
 </section>
 <p id="said" class="sr" role="status"></p>
 <script type="module" src="panel.js"></script>

@@ -156,6 +156,22 @@ rapid and classical lichess games between players rated 1900-2350 there, more th
 point from move 10 to move 30, and about half of the positions did. In 572 other positions from such games, neither side more than 2.5
 pawns ahead, Stockfish's line made a move of a listed plan 26% of the time, against 10% for the same moves in positions with another structure or none.
 
+### A plan for your own move
+
+You have a move in mind that feels right, and you want a plan to go with it. Play it on the board or type it in the Plan tab, and
+click **Plan for my move**. The plan is built on that move, not on the engine's first choice: it does not have to be the best one,
+only good enough to play. The answer says what the move plays for, the next two or three steps, the opponent's best reply and
+what changes after it, and last what the move costs next to the best one.
+
+Here the writing model always tries its plan out with Stockfish before it writes, whatever the Ask Stockfish switch says, with the same
+limit of 8 questions: the opponent's best reply to your move, its own next step, the reply to that. It is told to write down only the steps that held.
+There is no call for plan ideas and no rule of thumb. When the move costs at least 10 points of win chance and leaves the opponent more
+than slightly better, the answer says that no good plan goes with it, and what to play for the same aim. How good these plans are was not measured.
+
+After an "either move is fine" verdict, the panel also offers the plan for the move you asked about.
+
+### On the board
+
 The first move is drawn on the board as a green arrow, and the squares the plan aims at are circled:
 red to attack, green to occupy. They are only drawn, never saved to a study.
 

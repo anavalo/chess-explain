@@ -85,7 +85,7 @@ for (const s of switches) s.onchange = () => { setAsk(s.checked); chrome.storage
 let busy = false;
 const setBusy = (on: boolean) => {
   busy = on;
-  for (const b of document.querySelectorAll('#go, #plan, .again')) b.setAttribute('aria-disabled', String(on));
+  for (const b of document.querySelectorAll('#go, #plan, #own-go, .again')) b.setAttribute('aria-disabled', String(on));
 };
 // what a screen reader hears: each stage once, then that the result is there (never the seconds or the streamed text)
 const say = (text: string) => { document.getElementById('said')!.textContent = text; };
@@ -313,20 +313,27 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   if (got.again) el('button', 'link again', { text: 'Ask again' }, out.querySelector<HTMLElement>('.note')!).onclick = () => run((l, bd) => explain(l, bd, got!.again), 'explain');
   // about equal: no reason to give, but a plan for the position may say what to aim at. Asked only on this click.
   if (result.equal) {
-    el('button', 'quiet again', { text: 'Find a plan for this position' }).onclick = () => {
-      if (busy) return;
-      document.querySelector<HTMLInputElement>('input[name="view"][value="plan"]')!.click();
-      run((l, bd) => plan(l, bd, b), 'plan');
+    const offer = (text: string, own?: string) => {
+      el('button', 'quiet again', { text }).onclick = () => {
+        if (busy) return;
+        document.querySelector<HTMLInputElement>('input[name="view"][value="plan"]')!.click();
+        run((l, bd) => plan(l, bd, { at: b, own }), 'plan');
+      };
     };
+    offer('Find a plan for this position');
+    // the move asked about: the second row, unless it is the better of the two (see explainRows)
+    const { move } = result.rows.find(r => r.label.startsWith('compared')) ?? result.rows[1];
+    offer(`Find a plan for ${move}`, move);
   }
 }
 
-/** Find plan for the board's position, or for `at`, an about-equal verdict's position: the board goes there first. */
-async function plan(llm: Llm, board: TabBoard, at?: BoardPosition) {
+/** Find plan for the board's position, or for `at`, an about-equal verdict's position: the board goes there first. `own`: the plan
+    for that move, or for the board's when it is empty. */
+async function plan(llm: Llm, board: TabBoard, { at, own }: { at?: BoardPosition; own?: string } = {}) {
   const s = staged(), shown = { on: false };
   let got: PlanGot | null;
   try {
-    got = await requests.plan(board, llm, { model: model(), ask, at }, { onStep: s.step, onStructure: (box, b) => structureCard(box, [], b, board, [], shown) });
+    got = await requests.plan(board, llm, { model: model(), ask, at, own }, { onStep: s.step, onStructure: (box, b) => structureCard(box, [], b, board, [], shown) });
   } finally {
     s.done();
   }
@@ -369,3 +376,9 @@ document.getElementById('form')!.onsubmit = e => {
   run(explain, 'explain');
 };
 document.getElementById('plan')!.onclick = () => run(plan, 'plan');
+const ownBox = document.querySelector<HTMLInputElement>('#own')!;
+document.getElementById('own-form')!.onsubmit = e => {
+  e.preventDefault();
+  const own = ownBox.value.trim();
+  run(async (l, bd) => { await plan(l, bd, { own }); if (ownBox.value.trim() === own) ownBox.value = ''; }, 'plan'); // asked about once, as in Explain
+};

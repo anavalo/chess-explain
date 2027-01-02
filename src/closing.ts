@@ -33,11 +33,11 @@ export function whole(text: string) {
 
 /** The plan `write()` writes (the writer's call), with its rule line. `sheet` is the writer's plan sheet. Beside the
     writer, `model` picks the rule line: one `llm(PLAN_PICKER, sheet, model)` call, and none for a tactical plan
-    (stage 0: no rule on 16 of 16). The line is a block of its own, before the "Also good:" line when the plan has one,
+    (stage 0: no rule on 16 of 16) or for a move the player chose, since a rule is about what the engine's line does. The line is a block of its own, before the "Also good:" line when the plan has one,
     else last. No rule line, none within LATE of the text, or a decline: the text as written. No text throws. */
 export async function closedPlan(write: () => Promise<string>, sheet: PlanSheet, llm: Llm, model: string): Promise<string> {
   const writing = write();
-  const rule = sheet.plan_kind === 'tactical' ? null : ruleLine(sheet, llm, model);
+  const rule = sheet.plan_kind === 'tactical' || sheet.chosen ? null : ruleLine(sheet, llm, model);
   const text = whole(await writing);
   let timer;
   const late = new Promise<null>(done => { timer = setTimeout(done, LATE, null); });

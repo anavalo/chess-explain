@@ -21,12 +21,12 @@ import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNear
 import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
-import { ASK_PLAN, JUDGE, LEGEND, PAIR, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, REPAIR, MAX_WORDS, CHECKS_MARK, askSystemFor, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { ASK_PLAN, JUDGE, LEGEND, PAIR, PLANNER, PLAN_CHOSEN, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, REPAIR, MAX_WORDS, CHECKS_MARK, askSystemFor, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
-import { badLines, moveGrade, plainText, runsIn } from './src/writer.ts';
+import { badLines, chosenGrade, goodEnough, moveGrade, plainText, runsIn } from './src/writer.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
-import type { Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
+import type { ChosenMove, Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
 import type { View } from './src/hold.ts';
 import type { BoardPosition, BoardShapes, AheadSpot, Run, Shape } from './src/lichess.ts';
 import type { ExplainAsk, ExplainGot, ExplainHooks, ExplainOptions, Explained, ExplainerSheet, PanelBoard, Reason, SavedAnswer, Store, Stored } from './src/request.ts';
@@ -638,6 +638,13 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   // no structure, or too few pieces left for its plans
   assert.equal(structureBox(position(start)), null);
   assert.equal(structurePlans(position('6k1/pp3ppp/4p3/8/3P4/8/PP3PPP/3R2K1 w - - 0 30')), null);
+}
+// the player's own move: as good as the best within Explain's own limit, else lichess's words; good enough to plan for while it
+// costs less than a mistake, or leaves the opponent at most slightly better
+{
+  const c = (cp: number, best_cp: number, best_move = 'd4'): ChosenMove => ({ move: 'e4', cp, best_move, best_eval: '', best_cp, next_if_opponent_passes: null });
+  assert.deepEqual([c(20, 20, 'e4'), c(0, 20), c(38, 183), c(-87, 18), c(-322, -163)].map(x => [chosenGrade(x), goodEnough(x)]),
+    [['the best move', true], ['about as good as the best move', true], ['a mistake', true], ['an inaccuracy', true], ['a mistake', false]]);
 }
 // Find plan's deeper read: best:N / best_leaf name the plan line's positions; an idea keeps only targets its checks name
 const pSheet = {
@@ -1689,6 +1696,23 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
     assert.deepEqual(log, [['play', start, '', []], 'read']);
     assert.deepEqual([planned.result.head!.label, planned.result.text, planned.b, steps], ['Plan for White', 'The plan.', here,
       ['Checking you are not in a game', 'Starting Stockfish', "Finding the engine's plan", 'Looking for plan ideas', 'Asking the model']]);
+    // the plan for the player's own move: one call, by a writer that may ask the engine whatever the switch says; the sheet follows
+    // that move, not the engine's. Typed, or with an empty box the one that led here, in the position it was played in
+    const calls: [string, any, boolean][] = [];
+    const planOwn = async (move: string) => (calls.length = 0, steps.length = 0, (await requests.plan(board, async (system, sent, _m, _t, tool) => (calls.push([system, sent, !!tool]), 'The plan.'),
+      { model: 'm1', own: move }, { onStep: s => steps.push(s) }))!);
+    for (const [move, at0] of [['h3', here], ['', at(afterH3, 'hh', { last: { fen: start, path: '', best: undefined, next: 'h3' } })]] as [string, BoardPosition][]) {
+      here = at0;
+      const got = await planOwn(move);
+      assert.deepEqual([got.b.fen, got.result.head, got.result.rows[0].move, got.result.text], [start, { label: 'Plan for h3', pill: 'Good enough' }, 'h3', 'The plan.']);
+      assert.deepEqual(calls.map(([system, sent, tool]) => [system === PLAN_CHOSEN, sent.chosen_move, sent.best.move, tool]), [[true, 'h3', 'h3', true]]);
+      assert.deepEqual(steps, ['Checking you are not in a game', 'Starting Stockfish', 'Analysing h3', 'Asking the model']);
+    }
+    await assert.rejects(planOwn('Ke4'), /not a legal move/);
+    here = at(start, '');
+    await assert.rejects(planOwn(''), /No move to plan for here/);
+    assert.equal(calls.length, 0);
+    await assert.rejects(planAnswer({ ...pSheet, chosen: { move: 'e4', cp: 0, best_move: 'e4', best_eval: '+0.00', best_cp: 0, next_if_opponent_passes: null } }, async () => 'x'), /needs the engine/);
   }
   // every rule of a request, through the one door (panelRequests): fair play, the saved answers and the reasons, on a
   // board stub, a storage, these engines and an LLM stub. No tab is in front, so nothing is built ahead. The engines
