@@ -541,7 +541,7 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     'Symmetrical Benoni': 'pp3ppp/3p4/2pP4/2P5/8/PP3PPP', 'Closed Spanish centre': '5ppp/p2p4/1p1Pp3/2p1P3/2P5/PP3PPP',
     "King's Indian centre with an open c-file": 'pp3p1p/3p2p1/3Pp3/4P3/8/PP3PPP',
     "King's Indian centre with a pawn on c5": 'pp3p1p/3p2p1/2pPp3/2P1P3/8/PP3PPP', "King's Indian centre": 'ppp2p1p/3p2p1/3Pp3/2P1P3/8/PP3PPP',
-    "King's Indian centre with e4 free for a piece": 'ppp4p/3p4/3Ppp2/2P5/8/PP3PPP', "Open King's Indian centre": 'pp3p1p/2pp2p1/8/2P1P3/8/PP3PPP',
+    "King's Indian centre with e4 free for a piece": 'ppp4p/3p4/3Ppp2/2P5/8/PP3PPP', "King's Indian centre with tension": 'ppp2p1p/3p2p1/4p3/2PPP3/8/PP3PPP', "Open King's Indian centre": 'pp3p1p/2pp2p1/8/2P1P3/8/PP3PPP',
     'Fixed centre, e4 against e5, with the d-file open': 'pp3ppp/2p5/4p3/2P1P3/8/PP3PPP',
     'French structure with a backward e-pawn': 'pp4pp/4p3/3p4/3P4/8/PP3PPP', 'French structure with d4 free for a piece': 'pp3ppp/4p3/3pP3/8/8/PPP2PPP',
     'French pawn chain': 'pp3ppp/4p3/2ppP3/3P4/2P5/PP3PPP', 'Queenside space with a pawn on c5': 'pp3ppp/4p3/2Pp4/3P4/8/PP3PPP',
@@ -566,7 +566,7 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
       const got = structurePlans(position(`${board} ${side} - - 0 1`)), round = structurePlans(position(`${back} ${other} - - 0 1`));
       // an opening's name says so when the colours are reversed, except where both sides fit and White's view is taken
       const twin = /Symmetrical centre|Exchange French|Italian/.test(name), opening = STRUCTURES.find(s => s.name === name)!.opening;
-      assert.deepEqual([got?.name, round?.name], [name, opening && !twin ? `${name}, colours reversed` : name]);
+      assert.deepEqual([got?.name, round?.name], [name, !opening || twin ? name : opening === true ? `${name}, colours reversed` : opening]);
       assert.ok(got!.plans.length, `${name}: no plan for ${side}`);
       assert.doesNotMatch(got!.idea + round!.idea + got!.plans.map(x => x.text).join(), /[{}]/);
       if (twin) continue;
@@ -575,6 +575,14 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
       // the idea names the sides by colour, so the same one turned round is about the other colour
       assert.equal(turn(round!.idea).replace(/White|Black/g, c => (c === 'White' ? 'Black' : 'White')), got!.idea, name);
     }
+  }
+  // White's c4 against d6 and e5 is a King's Indian or an English, whatever that is with colours reversed
+  const called = (p: string, side = 'b') => structurePlans(position(`r1bqnrk1/${p}/R1BQNRK1 ${side} - - 0 1`))?.name;
+  for (const side of ['w', 'b']) {
+    assert.equal(called('ppp2p1p/3p2p1/4p3/2PPP3/6P1/PP3P1P', side), "King's Indian centre with tension");
+    for (const p of ['ppp2p1p/3p2p1/4p3/2P5/3P2P1/PP2PP1P', 'pp3p1p/2pp2p1/4p3/2P1P3/3P2P1/PP3P1P']) assert.equal(called(p, side), "King's Indian centre against the English");
+    assert.equal(called('pp3p1p/4p1p1/2pp4/4P3/3P2P1/PPP2P1P', side), "King's Indian Attack centre");
+    assert.equal(called('pp3ppp/4p3/2pp4/3P4/2P1P3/PP3PPP', side), 'London and Colle centre');
   }
   // the text: the idea, then the plans of the side to move alone; a pawn's way starts where it stands; the plan the
   // engine's line plays comes first and says so

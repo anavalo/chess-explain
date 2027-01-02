@@ -30,6 +30,8 @@ interface View {
   /** Can my (their) side attack a king on the kingside: a queen of its own, the enemy king on the e- to h-file? */
   iAttack: boolean;
   theyAttack: boolean;
+  /** Is "my" side White? */
+  white: boolean;
 }
 type Shade = 'light' | 'dark';
 /** One standard plan. `text` names squares as View does, and {light} and {dark} for the colours. `push`: the pawn moves that carry it out, by the square the pawn
@@ -39,8 +41,9 @@ type Shade = 'light' | 'dark';
 interface Plan { text: string; push?: string; by?: string; when?: (v: View) => boolean }
 /** One structure: `is` recognises it from the view of the side whose plans are `mine`. `idea`: what it gives each side, {I} and
     {They} being their colours. No `theirs`: it is the same from both sides, and is read from the side to move's. `opening`: its name
-    comes from an opening, so with "my" side Black it is that opening's with colours reversed. */
-interface Structure { name: string; opening?: true; idea: string; is: (v: View) => boolean; mine: Plan[]; theirs?: Plan[] }
+    comes from an opening, so with "my" side Black it is that opening's with colours reversed, or has the name given here where
+    players know that one by a name of its own. */
+interface Structure { name: string; opening?: true | string; idea: string; is: (v: View) => boolean; mine: Plan[]; theirs?: Plan[] }
 
 const trade = (v: View) => v.mine('knight') || v.mine('bishop'), theyTrade = (v: View) => v.theirs('knight') || v.theirs('bishop');
 
@@ -297,6 +300,24 @@ export const STRUCTURES: Structure[] = [
     ],
   },
   {
+    name: "King's Indian centre with tension",
+    opening: "King's Indian Attack centre",
+    idea: "{I}'s c4- and d4-pawns take more space, and {They} holds on to e5. The tension lasts until somebody closes the centre or trades in it, and that choice decides the plans.",
+    is: v => v.my('c4') && v.my('d4') && !v.iLack('e') && v.their('d6') && v.their('e5') && v.their('c6 c7'),
+    mine: [
+      { text: 'Close the centre with d4-d5 to gain space, best when it gains time on a knight on c6. The play then turns to the queenside, with c4-c5.', push: 'd5' },
+      { text: 'Take the full centre with e2-e4.', push: 'e4' },
+      { text: 'Keep the tension while there are useful moves left. Each side would like the other one to decide.' },
+      { text: 'Take on e5 to open the d-file, when the rooks or a knight on d5 can use it.', by: 'dxe5' },
+    ],
+    theirs: [
+      { text: 'Take on d4 and press on the e4-pawn, with a rook on e8 and a knight on c5.', by: 'exd4 Re8 Nc5', when: v => v.my('e4') && v.theirs('rook') && v.theirs('knight') },
+      { text: 'Push e5-e4 to gain space in front of the king, when the pawn can be held there.', push: 'e4' },
+      { text: 'Once the centre is closed, attack on the kingside with f7-f5.', push: 'f5' },
+      { text: 'Cover d5 with c7-c6. It also makes room for the queen on c7.', push: 'c6' },
+    ],
+  },
+  {
     name: "Open King's Indian centre",
     opening: true,
     idea: "{I} has more space and the half-open d-file against d6. {They} has active pieces, with c5 and e5 for them and e4 to aim at.",
@@ -510,7 +531,8 @@ export const STRUCTURES: Structure[] = [
     name: 'Italian and Spanish centre',
     opening: true,
     idea: "The e-pawns hold each other and no file is open yet. The side that gets in its d-pawn's push, d4 or d5, under good conditions takes over the centre.",
-    is: v => v.my('e4') && v.my('d3 d4') && v.my('c2 c3') && v.their('e5') && v.their('d6') && !v.theyLack('c'),
+    is: v => v.my('e4') && v.my('d3 d4') && v.my('c2 c3') && v.their('e5') && v.their('d6') && !v.theyLack('c') &&
+      (v.white || !v.their('c5')), // with White's pawn on c4 it is an English
     mine: [
       { text: 'Play d3-d4 when it is well supported, usually by a pawn on c3.', push: 'd4' },
       { text: 'Bring the queenside knight round to f5, by way of d2, f1 and g3.', by: 'Nd2 Nf1 Ng3 Nf5', when: v => v.mineOn('knight', 'b1 d2') && !v.their('g6') },
@@ -555,9 +577,10 @@ export const STRUCTURES: Structure[] = [
   },
   {
     name: "Queen's Gambit centre",
-    opening: true,
+    opening: 'London and Colle centre',
     idea: "The c4-pawn hits d5, and either side can trade there. Who trades, and when, decides the structure: watch which files open and which pawns are left.",
-    is: v => v.my('c4') && v.my('d4') && v.their('d5') && v.their('c6 c7') && !v.iLack('e') && !v.theyLack('e'),
+    is: v => v.my('c4') && v.my('d4') && v.their('d5') && v.their('c6 c7') && !v.iLack('e') && !v.theyLack('e') &&
+      (v.white || !v.their('e5')), // with White's pawn on e4 it is a French
     mine: [
       { text: 'Keep the tension while there are useful moves left. Trade on d5 when it gains something, such as pressure on the c-file.', by: 'cxd5' },
       { text: 'Open the centre with e3-e4 when the pieces stand behind it.', push: 'e4' },
@@ -585,12 +608,12 @@ export const STRUCTURES: Structure[] = [
   },
   {
     name: 'Closed Sicilian centre',
-    opening: true,
+    opening: "King's Indian centre against the English",
     idea: "{I} keeps the centre closed and has more room on the kingside. {They}'s c5-pawn gains space on the queenside and eyes d4.",
-    is: v => v.my('e4') && v.my('d3') && v.their('c5') && v.their('d6 d7 e5'),
+    is: v => v.my('e4') && v.my('d3') && v.their('c5') && (v.their('d6 d7') || v.white && v.their('e5')),
     mine: [
       { text: 'Push f2-f4, and later f4-f5, to attack on the kingside.', push: 'f4 f5' },
-      { text: 'Prepare d3-d4 with c2-c3, to take over the centre.', push: 'd4', by: 'c3' },
+      { text: 'Prepare d3-d4 with c2-c3, to take over the centre.', push: 'd4', by: 'c3', when: v => !v.my('c4') },
       { text: 'Trade the bishop on g7, with Be3, Qd2 and Bh6. It guards the king and hits the queenside.', by: 'Be3 Bg5 Bh6 Qd2', when: v => v.myBishop('dark') && v.theirsOn('bishop', 'g7') },
     ],
     theirs: [
@@ -731,7 +754,7 @@ export function structurePlans(pos: Position, side: Color = pos.turn): Structure
       mine: r => b[r].intersects(b[me]), theirs: r => b[r].intersects(b[them]),
       mineOn: (r, s) => on(r, me, me, s), theirsOn: (r, s) => on(r, them, me, s),
       myBishop: c => bishop(me, me, c), theirBishop: c => bishop(them, me, c),
-      iAttack: attacks(me), theyAttack: attacks(them),
+      iAttack: attacks(me), theyAttack: attacks(them), white: me === 'white',
     };
     seen = [];
     if (!is(v)) continue;
@@ -743,7 +766,7 @@ export function structurePlans(pos: Position, side: Color = pos.turn): Structure
       const to = squares.at(-1), from = to && pusher(pos, side, to);
       return [{ text: here, moves: [...squares, ...by ? turned(by, me).split(' ') : []], ...to && from != null && { way: [from, parseSquare(to)!] as [Square, Square] } }];
     });
-    return { name: opening && me === 'black' ? `${name}, colours reversed` : name, idea: turned(idea, me), pawns: made, plans };
+    return { name: opening && me === 'black' ? (opening === true ? `${name}, colours reversed` : opening) : name, idea: turned(idea, me), pawns: made, plans };
   }
   return null;
 }
