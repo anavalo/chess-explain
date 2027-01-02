@@ -210,7 +210,7 @@ Stockfish picks it. Click a move in the answer to play its line on the board, up
 position**, above the moves, returns to the explained position.
 
 For a plan instead, switch to the **Plan** tab and click **Find plan**. It needs no move to compare
-with and works with lichess's engine off.
+with and works with lichess's engine off. With a move in mind, pick **For my move** there first.
 
 Each explanation takes a little while. That is three engines running dozens of searches in a
 browser tab, so make a cup of tea, or use the time to guess the answer yourself. If lichess's own
