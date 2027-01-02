@@ -47,6 +47,14 @@ function block(text: string): string {
   return html.join('');
 }
 
+/** md() output with classes for the look of an answer: "lead", a whole first sentence in bold, on its own line whatever follows it;
+    "price", the last word on a chosen move; and, where the answer is a `plan`, "steps", its first list. */
+export function dress(html: string, plan = false): string {
+  const led = html.replace(/^<p><strong>((?:(?!<\/strong>).)+[.!?:])<\/strong>\s*/, '<p class="lead">$1</p><p>').replace('<p></p>', '')
+    .replace(/<p>(?=<strong>The price:?<\/strong>)/, '<p class="price">');
+  return plan ? led.replace(/<([uo]l)>/, '<$1 class="steps">') : led;
+}
+
 const NO = String.raw`\d+\.(?:\.\.)?`; // '15.' or '14...'
 const SAN = String.raw`(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?`;
 const RUN = new RegExp(String.raw`(?<![\w.])${NO}${SAN}(?:\s+(?:${NO})?${SAN})*(?![\w-])`, 'g');
@@ -79,10 +87,11 @@ export function linkMoves(html: string, lines: string[]): string {
       if (on.length) at[k] = on; // else the next move starts a new variation
     }
     let k = 0;
-    return run.replace(TOKEN, tok => {
+    const out = run.replace(TOKEN, tok => {
       const can = at[k++], own = can.filter(([v]) => !extra.has(v));
       const found = new Set((own.length ? own : can).map(([v, i]) => v.slice(0, i + 1).map(m => m.san).join(' ')));
       return found.size === 1 ? `<a href="#" data-line="${[...found][0]}">${tok}</a>` : tok;
     });
+    return at.length > 1 && out !== run ? `<span class="line">${out}</span>` : out; // a line of moves reads as one thing
   });
 }

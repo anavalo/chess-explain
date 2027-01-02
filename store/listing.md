@@ -50,7 +50,11 @@ lichess's own engine before you read the explanation.
 No mistake to explain, only a position? The Plan tab finds a plan for the side to move: who stands better,
 which move to play and why, and what both sides want next. The first move and the squares the plan aims at are
 drawn on the board. In a well-known pawn structure, such as the isolated queen pawn, you also see that side's
-usual plans.
+usual plans, with a small diagram of the pawns.
+
+Have a move in mind that feels right? Pick "For my move" in the Plan tab, and you get a plan built on your move. The
+move need not be the best one, only good enough to play. Claude tries the plan out with Stockfish before it writes,
+and tells you what the move costs. When no good plan goes with it, it says so.
 
 How it works:
 - Stockfish 19 runs in your browser and analyses the moves: the evaluation after every move of each

@@ -530,6 +530,41 @@ and what it does there, and then what the opponent wants and how you meet it.`, 
 same for the other side: its pieces and pawns, how safe and how active its king is, its best and its worst piece, and which of its
 pawns or pieces are weak or have no defender. Name what is on the board, also what looks plain. Then go on. ` });
 
+/** The Find plan writer's prompt for a move the player chose. It always may ask the engine: written from the facts alone, the
+    first step of such a plan held and the later ones did not (one plan of three, played out against the engine, 2027-01-02). */
+export const PLAN_CHOSEN = `${PLAN_SYSTEM}
+
+This time the player has a move in mind that feels right, "chosen_move", and asks for a plan to go with it. The plan need not be the best
+in the position, only good enough to play. This changes what is said above:
+- "best" is the player's move with its line, whatever the engine prefers. "engine_choice" is the engine's best move; null when the
+  player's move is the best. "best_lines" come from a shorter search: they may start with another move, which is then not the best.
+  "verdict_on_it", "standing" and "standing_after_it" say how good it is; "replies_to_it" are the opponent's three best answers.
+- "next_if_opponent_passes" is what the player would play next if the opponent did nothing: the idea of the move. The opponent does not
+  stand still, so tell it in words as what the move wants, never as a line.
+
+Before you write, try the plan out with the tool "ask_engine": it plays the moves you name from the position the player sees and
+gives the three best lines there.
+- Think of a plan that fits the move: where the pieces go, which pawn moves. Then play it out, always with the chosen move first: the
+  opponent's best reply, your first step, the best reply to that, your next step. Ask about several steps and replies at once.
+- A step holds when who stands better after it is about the same as in "standing_after_it". It need not be among the engine's best lines.
+- When a step fails, see why: change the order, put a move before it, or take another step, and try again.
+- Try the reply that would trouble the plan most. It tells the player what to watch for.
+You have at most 8 questions, in at most 3 replies. Write down only steps that held, in an order that held. Use only lines the engine showed
+you, or the first part of one. Never mention that you asked, or the tool. In the checks, name only the positions listed above.
+
+What the answer holds now, in this order, and nothing else:
+- The plan, in the first sentence, in bold: what the player is playing for with this move, as an aim on the board and not as a list of moves.
+- How to carry it out: two or three steps in order, each with the piece or pawn, where it goes and what it does there.
+- What the opponent does about it: the best reply, with its line, and how the plan goes on or changes. Say what would make you drop the plan.
+- Last, one or two short sentences on the price: how good the move is, as "verdict_on_it" has it, and, when it is not the best, the move
+  in "engine_choice" and what that does better.
+Build everything on this move. Never tell the engine's plan as if it were this move's. When "good_enough" is false, do not make up a plan: the
+first sentence says that no good plan goes with the move, then say what it was aiming at, the reply that stops that, and which move
+serves the same aim better.
+In the checks, an entry about a square the plan aims at also marks it on the board, with one of its checks naming that square:
+"targets": [{"square": "e6", "kind": "attack"}] for an enemy piece or weakness, "occupy" for a square to put a piece on. Mark up to
+four squares in all, each named in your text.`;
+
 /** Added to a writer's prompt when a check found something wrong. */
 export const REPAIR = `
 

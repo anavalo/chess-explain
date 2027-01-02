@@ -1,15 +1,15 @@
 // The writer's call and the checks on its text. The facts it gets are the sheet's board facts and lines, the engine's best
 // lines and the ideas checked on the board, with how good a move is and who stands better put in words by code. Its reply
 // ends with board checks behind its claims: a check that fails, or a variation that cannot be played, sends the text back once.
-import { DECLINED, linePlies, play, position, sanToUci, standing } from './explain.ts';
+import { DECLINED, EQUAL_GAP, linePlies, play, position, sanToUci, standing } from './explain.ts';
 import { claimsIn, verify } from './concepts.ts';
 import { doubts, resized } from './doubts.ts';
-import { ASK_PLAN, CHECKS_MARK, PLAN_SYSTEM, REPAIR, askSystemFor, systemFor } from './prompt.ts';
+import { ASK_PLAN, CHECKS_MARK, PLAN_CHOSEN, PLAN_SYSTEM, REPAIR, askSystemFor, systemFor } from './prompt.ts';
 import { parseSan } from './chessops.ts';
 import type { Position } from './chessops.ts';
 import type { Doubts } from './doubts.ts';
 import type { Claim, DeepSheet, IdeaTarget, PlanSheet, Verified } from './concepts.ts';
-import type { Llm, OnText, PlanFacts, SheetLine, TopLines } from './explain.ts';
+import type { ChosenMove, Llm, OnText, PlanFacts, SheetLine, TopLines } from './explain.ts';
 import type { ExplainerSheet } from './request.ts';
 import type { Questions } from './questions.ts';
 
@@ -161,12 +161,22 @@ export function writeAnswer(sheet: ExplainerSheet, llm: Llm, model: string, onTe
   }, sheet, llm, model, onText, questions);
 }
 
-/** The Find plan writer's text for a plan sheet with the planner's ideas. */
+/** How good the player's own move is, in words: moves as close as Explain calls equal are equal here too. */
+export const chosenGrade = ({ move, cp, best_move, best_cp }: ChosenMove) =>
+  (move === best_move ? 'the best move' : best_cp - cp < EQUAL_GAP * 100 ? 'about as good as the best move' : moveGrade(best_cp, cp));
+
+/** The player's move leaves a game to play for: it costs less than a mistake does, or the opponent is at most slightly better after it. */
+export const goodEnough = (c: ChosenMove) => winChance(c.best_cp) - winChance(c.cp) < 10 || c.cp > -70;
+
+/** The Find plan writer's text for a plan sheet with the planner's ideas. One for the player's own move needs `questions`: its
+    writer plays the plan out with the engine before it writes it. */
 export function writePlan(sheet: PlanSheet, llm: Llm, model: string, questions?: Questions): Promise<Written> {
-  const { best, also_good, plan_kind, top, verified_plan_ideas } = sheet, e = best.latest_sf_eval;
+  const { best, also_good, plan_kind, top, verified_plan_ideas, chosen: c } = sheet, e = best.latest_sf_eval;
   const { move, latest_sf_eval, line_with_evals } = best;
-  return checked(questions ? ASK_PLAN : PLAN_SYSTEM, {
-    ...board(sheet), standing: standing(e.startsWith('mates') ? 10_000 : e.startsWith('gets') ? -10_000 : Number(e) * 100), plan_kind,
-    best: { move, latest_sf_eval, line_with_evals }, also_good, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
+  return checked(c ? PLAN_CHOSEN : questions ? ASK_PLAN : PLAN_SYSTEM, {
+    ...board(sheet), standing: standing(c ? c.best_cp : e.startsWith('mates') ? 10_000 : e.startsWith('gets') ? -10_000 : Number(e) * 100), plan_kind,
+    ...c && { chosen_move: c.move, verdict_on_it: chosenGrade(c), standing_after_it: standing(c.cp),
+      good_enough: goodEnough(c), engine_choice: also_good, next_if_opponent_passes: c.next_if_opponent_passes, replies_to_it: top?.replies_to_compared_move ?? null },
+    best: { move, latest_sf_eval, line_with_evals }, ...!c && { also_good }, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
   }, sheet, llm, model, undefined, questions);
 }

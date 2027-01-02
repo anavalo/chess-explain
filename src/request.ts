@@ -10,7 +10,7 @@ import { closedPlan, whole } from './closing.ts';
 import { explainShapes, planShapes, targetsOf, withConcepts, withPlan } from './concepts.ts';
 import { MODEL, shown, stepModels } from './prompt.ts';
 import { structureBox } from './structures.ts';
-import { winChance, writeAnswer, writePlan } from './writer.ts';
+import { chosenGrade, goodEnough, winChance, writeAnswer, writePlan } from './writer.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine, TopLines } from './explain.ts';
 import { engineQuestions } from './questions.ts';
 import type { Questions } from './questions.ts';
@@ -70,7 +70,7 @@ export type SheetBuilder = (engines: Engines, fen: string, move: string, best?: 
 /** explainMove()'s options. */
 export interface ExplainOptions extends AnswerOptions { onSheet?: (rows: ResultRow[], lines: string[]) => void; sheet?: SheetBuilder }
 /** findPlan()'s options. */
-export interface FindPlanOptions extends PlanOptions { history?: History | null; sheet?: (engines: Engines, fen: string, history?: History | null) => Promise<PlanFacts> }
+export interface FindPlanOptions extends PlanOptions { move?: string; history?: History | null; sheet?: (engines: Engines, fen: string, history?: History | null, move?: string) => Promise<PlanFacts> }
 /** What explainMove() returns. */
 export type Explained = Answer & { result: TaskResult };
 /** What findPlan() returns. */
@@ -103,7 +103,7 @@ export interface ExplainHooks { onStep?: OnStep; onSheet?: (rows: ResultRow[], l
 /** What panelRequests' explain() resolves to (null when another request runs). */
 export interface ExplainGot { result: TaskResult; saved: boolean; b: BoardPosition; again: Again | null; ahead: Promise<void> }
 /** panelRequests' plan() options. */
-export interface PlanAsk { model?: string; ask?: boolean; at?: { fen: string; path: string } | null }
+export interface PlanAsk { model?: string; ask?: boolean; at?: { fen: string; path: string } | null; own?: string }
 /** panelRequests' plan() callbacks: `onStructure` hears the position's structure box (see structureBox), when it has one. */
 export interface PlanHooks { onStep?: OnStep; onStructure?: (box: StructureBox, b: BoardPosition) => void }
 /** What panelRequests' plan() resolves to (null when another request runs). */
@@ -151,7 +151,7 @@ const keyOf = (fen: string, move: string, history?: History | null) =>
       failed or stopped build never serves.
     - prepare(engines, user, ahead): builds the sheets for `ahead` ([{fen, next, history}]) one at a time, each once lichess
       confirms `user` is not in a game (fail closed: a refusal or an error ends it). Sheets only, never an LLM call.
-    - plan(engines, fen, history): planFacts()'s plan sheet. The builds ahead stop and, once the engines are idle, it is built:
+    - plan(engines, fen, history, move): planFacts()'s plan sheet. The builds ahead stop and, once the engines are idle, it is built:
       its searches wait their turn like a fact sheet's. Never kept.
     - stop(): stops the builds ahead; resolves once the engines are idle. */
 export function sheetCache() {
@@ -187,9 +187,9 @@ export function sheetCache() {
         }
       } catch {} // a refusal, an error or a stop: nothing more is built ahead
     },
-    plan(engines: Engines, fen: string, history?: History | null) {
+    plan(engines: Engines, fen: string, history?: History | null, move?: string) {
       ctl.abort();
-      return after(() => planFacts(engines, fen, NODES, history));
+      return after(() => planFacts(engines, fen, NODES, history, move));
     },
     stop,
   };
@@ -296,6 +296,7 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
   // the planner plans the best line only; the writer gets the about-as-good move for one sentence
   const { also_good = null, ...rest } = sheet;
   const by = stepModels(model);
+  if (sheet.chosen && !questions) throw new Error('The plan for a chosen move needs the engine.');
   let facts: PlanSheet = { ...sheet, verified_plan_ideas: null }, ideas: PlanIdea[] = [], said: Written['held'] = [];
   if (!questions) {
     onStep('Looking for plan ideas');
@@ -315,17 +316,19 @@ export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, on
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are
-    planShapes(). The sheet comes from `sheet(engines, fen, history)`: planFacts(), or a sheetCache's plan. The other
-    `opts` go to planAnswer(). */
-export async function findPlan(engines: Engines, fen: string, llm: Llm, { history, sheet: build = (e, at, h) => planFacts(e, at, NODES, h), ...opts }: FindPlanOptions = {}): Promise<Planned> {
-  const a = await planAnswer(await build(engines, fen, history), llm, opts);
-  const { best, also_good, side_to_move, plan_kind, top } = a.facts;
+    planShapes(). The sheet comes from `sheet(engines, fen, history, move)`: planFacts(), or a sheetCache's plan. With `move` (SAN
+    or UCI) it is the plan behind that move, whatever the engine prefers. The other `opts` go to planAnswer(). */
+export async function findPlan(engines: Engines, fen: string, llm: Llm, { move, history, sheet: build = (e, at, h, m) => planFacts(e, at, NODES, h, m), ...opts }: FindPlanOptions = {}): Promise<Planned> {
+  const a = await planAnswer(await build(engines, fen, history, move), llm, opts);
+  const { best, also_good, side_to_move, plan_kind, top, chosen: c } = a.facts, grade = c && chosenGrade(c);
   // the other lines count for the structure's plans when they are about as good as the best one
   const evals = (top?.best_lines ?? []).map(l => parseFloat(l.eval)), near = topAsLines(fen, top).filter((_, i) => evals[0] - evals[i] < EQUAL_GAP);
-  const structure = structureBox(position(fen), [best.line_with_evals, ...near]);
+  const structure = structureBox(position(fen), c ? [] : [best.line_with_evals, ...near]); // the box speaks of Stockfish's line: not the one of the player's own move
   return { ...a, result: {
-    head: { label: `Plan for ${side_to_move}`, pill: plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
-    rows: [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
+    head: { label: c ? `Plan for ${c.move}` : `Plan for ${side_to_move}`, pill: c ? (goodEnough(c) ? 'Good enough' : 'Not good enough') : plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
+    rows: c ? [row(c.move === c.best_move ? 'best' : goodEnough(c) ? 'also' : 'compared', `your move, ${grade!.replace(' as the best move', '').replace('best move', 'best')}`, best),
+      ...c.move === c.best_move ? [] : [row('best', 'engine move', { move: c.best_move, latest_sf_eval: c.best_eval })]]
+      : [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
     text: a.text,
     lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top, opts.questions?.seen)].filter((l): l is string => !!l),
     note: null,
@@ -414,6 +417,10 @@ function gameReasons(storage: Store) {
   };
 }
 
+/** The position whose move is asked about when none is named: the board's, or where the line ends the one the last move was played in.
+    Its `best` is named, since a missing one is no key at all once chrome has passed it on, and the board's is no move there. */
+const moveOn = (now: BoardPosition): BoardPosition => (!now.next && now.last ? { ...now, ...now.last, best: now.last.best } : now);
+
 /** One side panel's requests: Explain and Find plan, each on the lichess `board` it is handed ({read, play, tab}: a
     lichessBoard with its tab's id). `storage` keeps the saved answers and the reasons (chrome.storage.local),
     `version` is the extension's, `engines()` resolves to the started engines or throws, and `activeBoard()` to the
@@ -435,8 +442,9 @@ function gameReasons(storage: Store) {
       Then, with the request over, the sheets of the next game moves on b's line (b.ahead) are built, so a step forward
       answers without waiting for the engines: only while the board is still on b's line in the tab in front (it is
       read again: its page rule), and never once another request has started. Fail closed: an error builds nothing.
-    - plan(board, llm, {model, at}, {onStep, onStructure}): findPlan() for the board's position; with `at` ({fen, path}, an
-      about-equal verdict's position) the board goes there first. Its plan sheet is the sheets' plan(): the builds
+    - plan(board, llm, {model, at, own}, {onStep, onStructure}): findPlan() for the board's position; with `at` ({fen, path}, an
+      about-equal verdict's position) the board goes there first. With `own`, the plan for that move, or when it is empty for the
+      one explain() would take. Its plan sheet is the sheets' plan(): the builds
       ahead are stopped before its searches start, and none starts while it runs. `onStructure` hears the usual plans of the
       pawn structure right after the fair-play check: something to read while the engines run. Resolves to {result, b}.
     - punish(board, b, move): plays the losing `move` (SAN) from b's position and starts lichess's practice mode for the
@@ -477,9 +485,7 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       const got = await one(async () => {
         // the board is read either way, so its page rule and the logged-in user are the current ones
         const now = await board.read();
-        // where the line ends, the move that led here is asked about, in the position it was played in; its `best` is
-        // named, since a missing one is no key at all once chrome has passed it on, and this position's is no move there
-        const at = !move && !now.next && now.last ? { ...now, ...now.last, best: now.last.best } : now;
+        const at = move ? now : moveOn(now);
         // move! : checked on the next line
         const asked: Again = again ? { ...again, b: { ...again.b, user: now.user } } : { b: at, move: (move || at.next)!, depth, ...ask && { ask }, model };
         if (!asked.move) throw new Error('No move to explain here. Play one on the board, or type one to compare with.');
@@ -499,15 +505,17 @@ export function panelRequests({ storage, version, engines, activeBoard }: PanelS
       // only now, with the request over: a build ahead never starts while one runs
       return got && { ...got, ahead: buildAhead(board, got.b).catch(() => {}) };
     },
-    plan: (board: PanelBoard, llm: Llm, { model, ask, at = null }: PlanAsk, { onStep = () => {}, onStructure }: PlanHooks = {}): Promise<PlanGot | null> => one(async () => {
+    plan: (board: PanelBoard, llm: Llm, { model, ask, at = null, own }: PlanAsk, { onStep = () => {}, onStructure }: PlanHooks = {}): Promise<PlanGot | null> => one(async () => {
       if (at) await board.play(at.fen, at.path, []);
-      const b = await board.read();
+      const now = await board.read(), b = own === '' ? moveOn(now) : now, move = own === '' ? b.next : own;
+      if (own !== undefined && !move) throw new Error('No move to plan for here. Play one on the board, or type one.');
       await fairPlay(b.user, onStep);
       const structure = onStructure && structureBox(position(b.fen));
       if (structure) onStructure(structure, b);
       const e = await started(onStep);
-      onStep("Finding the engine's plan");
-      const { result } = await findPlan(e, b.fen, llm, { model, onStep, history: b.history, sheet: sheets.plan, questions: ask ? questions(e, b, onStep) : undefined }); // its searches never run beside a build ahead
+      onStep(move ? `Analysing ${move}` : "Finding the engine's plan");
+      // the plan for a move of the player's own is always played out with the engine first
+      const { result } = await findPlan(e, b.fen, llm, { move, model, onStep, history: b.history, sheet: sheets.plan, questions: ask || move ? questions(e, b, onStep) : undefined }); // its searches never run beside a build ahead
       return { result, b };
     }),
   };
