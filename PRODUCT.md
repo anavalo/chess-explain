@@ -29,8 +29,8 @@ of the store pages read on 2026-12-29, most name no level and a few name beginne
 
 Who is better, how bad a move is and what wins or loses come from engine facts computed on the user's machine.
 The explainer may add typical plans of its own, worded as ideas. It sends the board checks behind its claims; the
-extension runs them and plays through every line in the text, and sends a text with a fault back once. With Ask Stockfish on, Stockfish also
-weighs the lines in the text. When the two moves are about as
+extension runs them and plays through every line in the text, and sends a text with a fault back once. Positional ideas
+are run as checks too and thrown away when a check does not hold. With Ask Stockfish on, Stockfish also weighs the lines in the text. When the two moves are about as
 good, the product says so instead of manufacturing a reason. There is no server of ours.
 
 ## Operating Context
@@ -40,9 +40,9 @@ good, the product says so instead of manufacturing a reason. There is no server 
 - By default the panel compares lichess's top engine move with the next game move. The user can play
   another move on the board, or type one, to compare with instead.
 - Moves in the answer are links that play their line on the lichess board.
-- **Ask Stockfish** is a switch, on by default: the model tries moves of its own with Stockfish before it
-  writes, Stockfish checks the lines in its text, and what is not needed is folded under "More to check". Off, a separate
-  call proposes positional ideas first, and an idea with a check that does not hold is thrown away.
+- **Ask Stockfish** is an optional switch, off by default. Off, a separate call proposes positional ideas first, and an idea with a
+  check that does not hold is thrown away. On, the model instead tries moves of its own with Stockfish before it writes, Stockfish
+  checks the lines in its text, and what is not needed is folded under "More to check".
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
 - In a known pawn structure, Find plan also names it, says what it is about and lists the usual plans of the side to move,

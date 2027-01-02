@@ -73,12 +73,12 @@ document.getElementById('key-remove')!.onclick = async () => {
 showKeyStatus();
 settings.onchange = e => e.target instanceof HTMLInputElement && e.target.name === 'model'
   && chrome.storage.local.set({ [e.target.closest('.router') ? 'routerModel' : 'model']: e.target.value });
-// Ask Stockfish: the writer may put questions to the engine before it writes (see questions.ts). On unless turned off,
+// Ask Stockfish: the writer may put questions to the engine before it writes (see questions.ts). Off unless turned on,
 // remembered like the model. One setting, with a switch in each view.
-let ask = true;
+let ask = false;
 const switches = [...document.querySelectorAll<HTMLInputElement>('input[name="ask"]')];
 const setAsk = (on: boolean) => { ask = on; for (const s of switches) s.checked = on; };
-chrome.storage.local.get<{ ask?: boolean }>('ask').then(({ ask: on }) => setAsk(on ?? true));
+chrome.storage.local.get<{ ask?: boolean }>('ask').then(({ ask: on }) => setAsk(!!on));
 for (const s of switches) s.onchange = () => { setAsk(s.checked); chrome.storage.local.set({ ask }); };
 // One request at a time: while one runs, every button that starts one is off, a saved answer's Ask again too. Only
 // aria-disabled (run() ignores the click): a disabled button would lose the keyboard focus.
