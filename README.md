@@ -50,7 +50,7 @@ minority attack are. What you want to know is why this quiet rook move is better
 
 So the answers use the vocabulary and do not teach it. They spend their 180 words on the critical line, the
 opponent's best reply and the positional reason: a square no pawn can cover any more, a bishop shut in by its own
-pawns, the pawn break the position is waiting for. In 44 pawn structures, from the Carlsbad to the Hedgehog, the
+pawns, the pawn break the position is waiting for. In 49 pawn structures, from the Carlsbad to the Hedgehog, the
 Plan tab says what the structure is about and lists your side's usual plans.
 
 If you are still learning those ideas, this is not the place to start. Come back when your blunders are more
@@ -134,7 +134,7 @@ Sometimes there is no blunder to explain, only a position and the question of wh
    check does not hold. A tactical plan gets none, and no call.
 
 When the position has a known pawn structure, a box under the plan names it, says what it gives each side, and lists the usual
-plans of the side to move. It knows 44: named ones, such as the isolated queen pawn, the Carlsbad or a French pawn
+plans of the side to move. It knows 49: named ones, such as the isolated queen pawn, the Carlsbad or a French pawn
 chain, and wider types of centre, such as an open d-file, for positions with no such name. The structure, its idea and its plans
 come from a fixed list and the board alone, with no call to the model, so the box is there while the engines still run. A plan is
 left out when the board no longer allows it (the pawn is gone or blocked, the piece is traded). Once the engines are done:
