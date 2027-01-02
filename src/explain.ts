@@ -160,7 +160,8 @@ export interface AlsoGood { move: string; latest_sf_eval: string; line_with_eval
 /** The player's own move on a plan sheet: its score and the best move's (centipawns), and what the player would do next if the
     opponent passed, the move's own idea; null when it gives check or ends the game. */
 export interface ChosenMove { move: string; cp: number; best_move: string; best_eval: string; best_cp: number; next_if_opponent_passes: string | null }
-/** What planFacts() returns. With `chosen`, `best` is that move and its line, not the engine's first choice. */
+/** What planFacts() returns. With `chosen`, `best` is that move and its line, not the engine's first choice: that one is
+    `also_good`, or null when it is the same move. */
 export interface PlanFacts {
   fen: string;
   side_to_move: Side;
@@ -1315,7 +1316,7 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
   const terms = leaf ? (await sf15Terms(sf15, leaf, pos.turn)).terms : {};
   // on the two evals the panel shows side by side; at 0.3 (EQUAL_GAP) it fired on 43% of book positions
   const other = two.find(i => i.pv[0] && i.pv[0] !== pv[0]);
-  const close = !own && other && !('mate' in score) && !('mate' in other.score) && Math.abs(score.cp - other.score.cp) / 100 < ALSO_GAP;
+  const close = other && !('mate' in score) && !('mate' in other.score) && Math.abs(score.cp - other.score.cp) / 100 < ALSO_GAP;
   const bestLine: PlanLine = {
     move: san(pos, pv[0]),
     latest_sf_eval: scoreStr(score),
@@ -1325,11 +1326,13 @@ export async function planFacts({ sf, sf2, sf15 }: Engines, fen: string, nodes =
     notes_at_that_position: leaf ? endNotes(leaf, pos.turn) : null,
     sf15_terms: terms,
   };
-  const alsoGood = close ? {
+  // beside the player's own move: the engine's first choice, when it is another move
+  const second = own ? (own !== first.pv[0] ? first : null) : close ? other : null;
+  const alsoGood = second ? {
     // ponytail: 8 plies, enough for one sentence on what the move does; longer lines invite claims
-    move: san(pos, other.pv[0]),
-    latest_sf_eval: scoreStr(other.score),
-    line_with_evals: await lineWithEvals(sf, pos, other.pv, Math.max(Math.floor(nodes / 10), 100_000), 8),
+    move: san(pos, second.pv[0]),
+    latest_sf_eval: scoreStr(second.score),
+    line_with_evals: await lineWithEvals(sf, pos, second.pv, Math.max(Math.floor(nodes / 10), 100_000), 8),
   } : null;
   const top = await topLines({ sf, sf2 }, pos, own ?? null, Math.min(nodes, TOP_NODES));
   return {

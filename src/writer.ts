@@ -176,7 +176,7 @@ export function writePlan(sheet: PlanSheet, llm: Llm, model: string, questions?:
   return checked(c ? PLAN_CHOSEN : questions ? ASK_PLAN : PLAN_SYSTEM, {
     ...board(sheet), standing: standing(c ? c.best_cp : e.startsWith('mates') ? 10_000 : e.startsWith('gets') ? -10_000 : Number(e) * 100), plan_kind,
     ...c && { chosen_move: c.move, verdict_on_it: chosenGrade(c), standing_after_it: standing(c.cp),
-      good_enough: goodEnough(c), next_if_opponent_passes: c.next_if_opponent_passes, replies_to_it: top?.replies_to_compared_move ?? null },
-    best: { move, latest_sf_eval, line_with_evals }, also_good, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
+      good_enough: goodEnough(c), engine_choice: also_good, next_if_opponent_passes: c.next_if_opponent_passes, replies_to_it: top?.replies_to_compared_move ?? null },
+    best: { move, latest_sf_eval, line_with_evals }, ...!c && { also_good }, best_lines: top?.best_lines ?? null, verified_plan_ideas: verified_plan_ideas ?? null,
   }, sheet, llm, model, undefined, questions);
 }

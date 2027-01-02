@@ -1707,6 +1707,8 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
       assert.deepEqual([got.b.fen, got.result.head, got.result.rows[0].move, got.result.text], [start, { label: 'Plan for h3', pill: 'Good enough' }, 'h3', 'The plan.']);
       assert.deepEqual(calls.map(([system, sent, tool]) => [system === PLAN_CHOSEN, sent.chosen_move, sent.best.move, tool]), [[true, 'h3', 'h3', true]]);
       assert.deepEqual(steps, ['Checking you are not in a game', 'Starting Stockfish', 'Analysing h3', 'Asking the model']);
+      // the text and the panel's second row name the same engine move
+      assert.deepEqual([calls[0][1].engine_choice.move, calls[0][1].engine_choice.latest_sf_eval], [got.result.rows[1].move, got.result.rows[1].eval]);
     }
     await assert.rejects(planOwn('Ke4'), /not a legal move/);
     here = at(start, '');

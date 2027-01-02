@@ -536,7 +536,8 @@ export const PLAN_CHOSEN = `${PLAN_SYSTEM}
 
 This time the player has a move in mind that feels right, "chosen_move", and asks for a plan to go with it. The plan need not be the best
 in the position, only good enough to play. This changes what is said above:
-- "best" is the player's move with its line, whatever the engine prefers; "best_lines" are still the engine's own choices.
+- "best" is the player's move with its line, whatever the engine prefers. "engine_choice" is the engine's best move; null when the
+  player's move is the best. "best_lines" come from a shorter search: they may start with another move, which is then not the best.
   "verdict_on_it", "standing" and "standing_after_it" say how good it is; "replies_to_it" are the opponent's three best answers.
 - "next_if_opponent_passes" is what the player would play next if the opponent did nothing: the idea of the move. The opponent does not
   stand still, so tell it in words as what the move wants, never as a line.
@@ -555,8 +556,8 @@ What the answer holds now, in this order, and nothing else:
 - The plan, in the first sentence, in bold: what the player is playing for with this move, as an aim on the board and not as a list of moves.
 - How to carry it out: two or three steps in order, each with the piece or pawn, where it goes and what it does there.
 - What the opponent does about it: the best reply, with its line, and how the plan goes on or changes. Say what would make you drop the plan.
-- Last, one or two short sentences on the price: how good the move is, as "verdict_on_it" has it, and, when it is not the best, the engine's
-  choice and what that does better.
+- Last, one or two short sentences on the price: how good the move is, as "verdict_on_it" has it, and, when it is not the best, the move
+  in "engine_choice" and what that does better.
 Build everything on this move. Never tell the engine's plan as if it were this move's. When "good_enough" is false, do not make up a plan: the
 first sentence says that no good plan goes with the move, then say what it was aiming at, the reply that stops that, and which move
 serves the same aim better.
