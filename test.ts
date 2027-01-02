@@ -15,14 +15,15 @@ import {
 } from './src/explain.ts';
 import { answer, explainMove, findPlan, panelRequests, planAnswer, punishable, sheetCache } from './src/request.ts';
 import { MAX_QUESTIONS, engineQuestions } from './src/questions.ts';
+import { doubts, resized } from './src/doubts.ts';
 import { STRUCTURES, structureBox, structurePlans } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
 import { linkMoves, md } from './src/md.ts';
-import { JUDGE, LEGEND, PAIR, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, MAX_WORDS, CHECKS_MARK, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
+import { ASK_PLAN, JUDGE, LEGEND, PAIR, PLANNER, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, REPAIR, MAX_WORDS, CHECKS_MARK, askSystemFor, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
-import { badLines, moveGrade } from './src/writer.ts';
+import { badLines, moveGrade, plainText, runsIn } from './src/writer.ts';
 import { CHECKS, claimsIn, explainShapes, planShapes, render, verify, withConcepts, withPlan } from './src/concepts.ts';
 import { RULE_POOL } from './src/rules.ts';
 import type { Engine, Engines, FullFactSheet, History, Llm, OnText, PlanFacts, Score, UciLink } from './src/explain.ts';
@@ -32,6 +33,8 @@ import type { ExplainAsk, ExplainGot, ExplainHooks, ExplainOptions, Explained, E
 import type { Check, CheckArgs, CheckValue, ConceptClaim, Expect, PlanIdea, Verified } from './src/concepts.ts';
 import type { CheckedSheet } from './src/prompt.ts';
 import type { Rule } from './src/rules.ts';
+import type { Questions } from './src/questions.ts';
+import type { Weigh } from './src/doubts.ts';
 
 const pos = (fen: string) => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
 
@@ -50,6 +53,10 @@ assert.equal(md('**Rule:** trade.\n**Here**: Bxf6.\n\n**Also good:** a4'),
 assert.equal(md('Rule bent: never.\nHere: now.'), '<p class="closing"><strong>Rule bent:</strong> never.<br><strong>Here:</strong> now.</p>');
 assert.equal(md('**Next time: look first.**'), '<p class="closing"><strong>Next time:</strong> look first.</p>'); // all of it in bold
 assert.equal(md('Here: the rook. Rule: none'), '<p>Here: the rook. Rule: none</p>');
+// what follows the "More to check" line is folded
+assert.equal(md('c6 holds.\n\n**More to check**\n- **Bc7** loses.'),
+  '<p>c6 holds.</p><details><summary>More to check</summary><ul><li><strong>Bc7</strong> loses.</li></ul></details>');
+assert.equal(md('c6 holds. More to check: none'), '<p>c6 holds. More to check: none</p>');
 
 // move links: each numbered variation links to its line at that move; a "Why" line keeps its main line's moves
 // before it; a move with two possible histories (1...Kd8) or no move number before it (Kd2) is not linked
@@ -1130,6 +1137,14 @@ assert.deepEqual([sent.model, sent.system, sent.messages], ['claude-opus-5-6', c
   const asked = searched.length;
   assert.match(await q.run({ question: '', moves: 'e4' }), /^No questions left/);
   assert.equal(searched.length, asked);
+  // the word on one position for the check of a finished text: one fair-play check for all of them, whose refusal stands
+  let once = 0;
+  const AFTER = pos('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1');
+  const w = engineQuestions({ sf: fake, sf2: fake }, START, { before: async () => { once++; } });
+  assert.deepEqual([await w.weigh(AFTER), await w.weigh(AFTER), once], [{ cp: 30, best: 'e5' }, { cp: 30, best: 'e5' }, 1]);
+  const halted = searched.length;
+  await assert.rejects(engineQuestions({ sf: fake, sf2: fake }, START, { before: async () => { throw new Error('You are playing a game'); } }).weigh(pos(START)), /playing/);
+  assert.equal(searched.length, halted);
   // the same tool in a request, for both companies: the model asks, reads the answers and writes; told to stop, it must
   const DONE = 'data: [DONE]\n\n';
   type Sent = { headers: Headers; url: string; body: any };
@@ -1300,6 +1315,35 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
   assert.deepEqual(bad('Play **1.e4** e5 2.Nf3 Nc6, then 3.Bb5 or 3.Bc4! Bc5. Not 1.d4 d5, and 1...c5 meets 2.Nc3. The 7th rank, move 40.'), []);
   assert.deepEqual(bad('After 1.e4 e5 2.Ke3 all falls; 1.e5 is no move, and 9.Nf3 comes from nowhere.'), ['1.e4 e5 2.Ke3', '1.e5', '9.Nf3']);
 }
+// what the engine says against the lines of a text: who stands better at a line's end, a mistake the text passes over, a move wrongly called one
+{
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  // evals for White by the moves played, 0 for the rest; `best` is the engine's move there
+  const evals: Record<string, { cp: number; best?: string }> = {};
+  const set = (sans: string, cp: number, best?: string) => {
+    let p = pos(start);
+    for (const u of sanToUci(start, sans.split(' ').filter(Boolean))) p = play(p, u);
+    evals[makeFen(p.toSetup()).split(' ')[0]] = { cp, best };
+  };
+  let weighed = 0;
+  const weigh: Weigh = async p => { weighed++; const e = evals[makeFen(p.toSetup()).split(' ')[0]] ?? { cp: 0 }; return { cp: p.turn === 'white' ? e.cp : -e.cp, best: e.best ?? '' }; };
+  const ask = (text: string, known: string[][] = []) => doubts(runsIn(text, start, known), plainText(text), start, known, weigh);
+  const mend = async (text: string) => { const d = await ask(text); assert.deepEqual(d.problems, []); return resized(text, d.sizes); };
+  set('e4 e5 Nf3', 110);
+  assert.equal(await mend('After **1.e4 e5 2.Nf3** you are clearly better.'), 'After **1.e4 e5 2.Nf3** you are clearly better.');
+  assert.equal(await mend('After **1.e4 e5 2.Nf3** you are only **slightly better**.'), 'After **1.e4 e5 2.Nf3** you are **clearly better**.');
+  assert.equal(await mend('1.e4 e5 2.Nf3 leaves material level.'), '1.e4 e5 2.Nf3 leaves material level.');
+  for (const wrong of ['your opponent is clearly better', 'the game is equal', 'Black is winning'])
+    assert.match((await ask(`After 1.e4 e5 2.Nf3 ${wrong}.`)).problems[0], /^after "1\.e4 e5 2\.Nf3" the text says ".*", but the engine says of that position: you are clearly better$/);
+  set('d4 f6', 300); set('d4', 0, 'd5');
+  assert.match((await ask('Play 1.d4 f6 and go on.')).problems[0], /^in "1\.d4 f6" the move 1\.\.\.f6 is a mistake and the text does not say so: better is 1\.\.\.d5/);
+  assert.deepEqual((await ask('Play 1.d4 f6? and go on.')).problems, []); // called one, and it is one
+  assert.match((await ask('Do not play 1.c4.')).problems[0], /^the text calls 1\.c4 a mistake, but the engine finds it about as good/);
+  weighed = 0;
+  assert.deepEqual([await ask('Play 1.d4 f6 and go on.', [['d4', 'f6']]), weighed], [{ problems: [], sizes: [] }, 0]); // the engine's own line needs no weighing
+  // a run may start from two places: right from either is right
+  assert.deepEqual((await ask('Play 1.e4 e5 or 1.d4 e5. Then 2.Nf3 and you are clearly better.')).problems, []);
+}
 // the checks behind the text: held ones and the mark never reach the player, streamed or not; a failed one, or a
 // variation that cannot be played, sends the text back once, and a sentence still unplayable then is cut
 {
@@ -1342,6 +1386,34 @@ assert.deepEqual([0, -29, 30, -70, 150, -200, 9995].map(cp => standing(cp)), ['a
     assert.equal(plain[0], systemFor());
     assert.deepEqual(plain[1].verified_concepts, depth ? (await withConcepts(cSheet, async () => JSON.stringify(claims))).concepts : null);
   }
+}
+// with questions there is no ideas call: the writer finds the idea, its claims that held draw the shapes, and a text the engine
+// finds fault with goes back once; a size on the right side is set right without a call
+{
+  const q = (weigh: Weigh): Questions => ({ seen: [], weigh, run: async () => '', name: 'x', description: '', input_schema: {}, maxRounds: 1 });
+  const quiet = q(async () => ({ cp: 0, best: '' })), calls: string[] = [];
+  const say = (...replies: string[]): Llm => async system => (calls.push(system), replies.shift()!);
+  const a = await answer(cSheet, say('Fine.'), { depth: true, questions: quiet });
+  assert.deepEqual([a.text, calls, a.concepts, a.read], ['Fine.', [askSystemFor()], null, undefined]);
+  calls.length = 0;
+  const first = pos(pSheet.fen).turn === 'white' ? '1.' : '1...', plan = `Play ${first}${pSheet.best.move}, then hit **e5**.`;
+  const claim = [{ says: 'e5', targets: [{ square: 'e5', kind: 'attack' }, { square: 'a1', kind: 'attack' }], checks: [{ pos: 'start', op: 'piece_on', args: { square: 'e5' }, expect: CHECKS.piece_on.run(pos(pSheet.fen), { square: 'e5' }) }] }];
+  const p = await planAnswer(pSheet, say(`${plan}\n${CHECKS_MARK}\n${JSON.stringify(claim)}`, 'No rule.'), { questions: quiet });
+  assert.deepEqual([p.text, [...calls].sort(), p.ideas], [plan, [ASK_PLAN, PLAN_PICKER].sort(), []]);
+  assert.deepEqual(p.shapes.slice(1), [{ orig: 'e5', brush: 'red' }]); // a1 is in no check
+  const line = `${first}${pSheet.best.move}`, tactical = { ...pSheet, plan_kind: 'tactical' as const }, mine = (cp: number) => q(async at => ({ cp: at.turn === pos(pSheet.fen).turn ? cp : -cp, best: '' }));
+  calls.length = 0;
+  assert.equal((await planAnswer(tactical, say(`After ${line} you are slightly better.`), { questions: mine(120) })).text, `After ${line} you are clearly better.`);
+  assert.deepEqual(calls, [ASK_PLAN]);
+  assert.equal((await planAnswer(tactical, say(`After ${line} your opponent is winning.`, 'Mended.'), { questions: mine(120) })).text, 'Mended.');
+  assert.deepEqual(calls, [ASK_PLAN, ASK_PLAN, ASK_PLAN + REPAIR]);
+  // an engine that fails, or a game that has begun, leaves the text as it is
+  assert.equal((await planAnswer(tactical, say(`After ${line} your opponent is winning.`), { questions: q(async () => { throw new Error('You are playing a game'); }) })).text, `After ${line} your opponent is winning.`);
+  // the rule line goes before the folded part
+  const [r] = RULE_POOL, e4 = JSON.stringify([{ rule: r.id, kind: 'follows', here: 'your e4 pawn', checks: [{ pos: 'best:1', op: 'piece_on', args: { square: 'e4' }, expect: 'white pawn' }] }]);
+  const folded = await planAnswer(pSheet, async system => (system === PLAN_PICKER ? e4 : 'Push.\n\nMore to check\n- 1.d4 too.'), { questions: quiet });
+  assert.match(folded.text, /^Push\.\n\nRule: [^\n]+\nHere: your e4 pawn\n\nMore to check\n- 1\.d4 too\.$/);
+  assert.deepEqual(closingOf(folded.text).read.includes('More to check'), false);
 }
 // an answer keeps the closing line the writer wrote: no call but the writer's (and the ideas call's), the stream as it
 // comes, "Next time:" too, then the text once more; no text is no answer, and a decline stays a decline

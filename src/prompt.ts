@@ -182,6 +182,10 @@ const PAWN_PLAN_END = "better move cleared that pawn's way. See rule 13.";
 
 /** The word limit of an answer and of a plan; the "Next time:" line is not counted. */
 export const MAX_WORDS = 180;
+/** The line that starts an answer's second part, folded in the panel (see md.ts). Only a writer that may ask the engine writes one. */
+export const MORE = 'More to check';
+/** The part of `text` the panel shows at once: all of it but the folded part. */
+export const shown = (text: string) => text.split(new RegExp(`^\\**${MORE}:?\\**:?\\s*$`, 'm'))[0].trimEnd();
 
 /** Rule checks: mechanical tests of one answer against its fact sheet. They catch format slips, not wrong chess.
     Returns [{rule, problem}], empty when the answer passes. The rule numbers are only
@@ -473,8 +477,9 @@ ${positions(PLANNER)}
 ${CHECK_LINES}
 - route {from, to} -> how many moves the piece on \`from\` needs to reach \`to\` with every other piece standing still, or "more than 4"`;
 
-/** Added to a writer's prompt when it may ask the engine first (see questions.ts). */
-export const ASK = `
+/** Added to a writer's prompt when it may ask the engine first (see questions.ts). No ideas call comes before such a
+    writer: `idea` has it find the positional idea itself, and its checks are what the board's shapes are drawn from. */
+const asking = (idea: string, { closing = '', first = '', words }: { closing?: string; first?: string; words: number }) => `
 
 Before you write you can put questions to the engine with the tool "ask_engine": it plays the moves you name from the
 position the player sees and gives the three best lines there. The facts already hold the engine's best lines, so ask what
@@ -483,12 +488,47 @@ they leave open:
   most obvious reply, "why not simply ...?".
 - What happens when the plan is carried out, or when nobody stops it: play it on, or use "pass" for one side.
 - Whether something you want to say is true: that a capture loses, that a trade helps, that a threat is real.
-Ask in one reply everything that can be asked at once, then follow up only where an answer surprised you. Two to five
+- What the other natural first moves come to, and how a careless reply by the opponent is punished.
+Ask in one reply everything that can be asked at once, then follow up only where an answer surprised you. Four to six
 questions are usual; you have at most 8, in at most 3 replies. Do not ask again what the facts answer.
+${idea}
 Then write. The answers count as engine lines, with the "standing" words they give, but not a line after a "pass": that is
 play the opponent would not allow, so tell it as an idea. Spend your second line of moves, if you use one, on the
-answer this player would most want. The word limit stays the same: a question whose answer changes nothing is left
-out. Never mention that you asked, or the tool. In the checks, name only the positions listed above.`;
+answer this player would most want: it belongs in the text, not in the part below. The word limit stays the same: a question whose
+answer changes nothing is left out. Play a line no further than its point: six single moves are usually enough, both sides counted,
+and eight are the most. Between one more line and a plainer text, take the plainer text and put the line below. Never mention that you asked, or
+the tool. In the checks, name only the positions listed above.
+
+After the text${closing}, and before the checks, write a line "${MORE}" and under it five to nine bullets, at most ${words} words in all.
+The panel keeps this part folded: it is for the player who wants to look further, so the text must stand without it, and it
+repeats nothing from the text. ${first}Take what matters most of:
+- The other first moves this player would consider, one bullet each: the line, and what comes of it.
+- The opponent's other replies, the careless one too: how each is met or punished.
+- A longer look at the main line: what it leads to, and what each side has then.
+- What the position rests on that the text left out: material, a weak pawn or square, a strong or bad piece, a king.
+- What either side wants later: a break, a trade, a route for a piece, an ending to aim for or avoid.
+A bullet starts with its point in bold, is one or two short sentences, and has at most one line of moves, in the same form as in
+the text, of at most eight single moves. Use only lines the engine showed you, or the first part of one. Say what a line leads to in plain words: "wins the
+exchange", "loses a pawn", or the "standing" words given for that very line, played to its end. When you stop a line early, say
+what it wins, not who stands better. Call a move a mistake only when the engine's answer to it shows what it costs.`;
+
+/** systemFor() for a writer that may ask the engine first. */
+export const askSystemFor = (recent = false) => (recent ? ASK_EXPLAIN.replace(FACTS_END, RECENT + FACTS_END) : ASK_EXPLAIN);
+const ASK_EXPLAIN = EXPLAIN_SYSTEM + asking(`Nobody has looked for the positional idea before you ("verified_concepts" is null). When no tactic decides, find it yourself: what
+the better move changes on the board that the other move does not, such as a weak square, a bad piece, an open file or a
+trade. Back it in the checks, where you can with the same check in both lines giving different results.`, { closing: ' and its two last lines', words: 190,
+  first: `Begin with one bullet that takes stock: the material, and the main thing each side has on the board. Then go on. ` });
+
+/** PLAN_SYSTEM for a writer that may ask the engine first. Its checks also carry the squares to mark on the board. */
+export const ASK_PLAN = PLAN_SYSTEM + asking(`Nobody has looked for plan ideas before you ("verified_plan_ideas" is null). Find the one to three that matter yourself: what to
+attack, where the pieces go, which pawn to push. A "hole" listed for "yours" is a square for a knight, if its route is short.
+In the checks, an entry about a square the plan aims at also marks it on the board, with one of its checks naming that square:
+"targets": [{"square": "e6", "kind": "attack"}] for an enemy piece or weakness, "occupy" for a square to put a piece on. Mark up
+to four squares in all, each named in your text.
+The plan itself stays in the text, in words and not as a line: two or three steps, each with the piece or pawn, where it goes
+and what it does there, and then what the opponent wants and how you meet it.`, { words: 230, first: `Begin with two bullets that take stock, "What you have" and the
+same for the other side: its pieces and pawns, how safe and how active its king is, its best and its worst piece, and which of its
+pawns or pieces are weak or have no defender. Name what is on the board, also what looks plain. Then go on. ` });
 
 /** Added to a writer's prompt when a check found something wrong. */
 export const REPAIR = `

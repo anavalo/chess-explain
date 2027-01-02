@@ -250,11 +250,7 @@ export async function withPlan(facts: Omit<PlanFacts, 'also_good'>, llm: Llm, mo
     ? { ...c, verified: false } : c));
   const kept = checked.filter(c => c.verified);
   const ideas = render(facts, checked)?.map((idea, i) => {
-    const named = new Set(kept[i].checks.flatMap(k => Object.values(k.args ?? {})).map(String));
-    const targets = (Array.isArray(kept[i].targets) ? kept[i].targets : [])
-      .filter((t): t is IdeaTarget => /^[a-h][1-8]$/.test(t?.square) && named.has(t.square) && (t.kind === 'attack' || t.kind === 'occupy'))
-      .map(({ square, kind }) => ({ square, kind }));
-    return { ...idea, ...kept[i].beyond_line === true && { beyond_line: true as const }, targets };
+    return { ...idea, ...kept[i].beyond_line === true && { beyond_line: true as const }, targets: targetsOf(kept[i]) };
   }) ?? null;
   // every key of facts copied in order, verified_plan_ideas before pawn_pushes_in_line: a whole sheet once the loop is done
   const out: Partial<PlanSheet> = {};
@@ -262,11 +258,19 @@ export async function withPlan(facts: Omit<PlanFacts, 'also_good'>, llm: Llm, mo
   return { facts: out as Omit<PlanSheet, 'also_good'>, ideas, read: claims !== null };
 }
 
+/** The squares a claim marks for the board, each named by one of its checks. */
+export function targetsOf({ targets, checks }: Pick<Verified, 'checks'> & { targets?: unknown }): IdeaTarget[] {
+  const named = new Set(checks.flatMap(k => Object.values(k.args ?? {})).map(String));
+  return (Array.isArray(targets) ? targets : [])
+    .filter((t): t is IdeaTarget => /^[a-h][1-8]$/.test(t?.square) && named.has(t.square) && (t.kind === 'attack' || t.kind === 'occupy'))
+    .map(({ square, kind }) => ({ square, kind }));
+}
+
 /** The shapes Explain draws on the lichess board, by position: what the checks of the ideas that held (`held`, see
     withConcepts) say there, when the answer's `text` names the squares. An arrow for a piece that attacks a square or guards
     its own piece there, green for the player's own piece and red for the opponent's; a yellow circle for a piece with no defender. The first 4
     of a position, in idea order. */
-export function explainShapes(sheet: LineSheet, held: Verified[], text: string): BoardShapes {
+export function explainShapes(sheet: LineSheet, held: Pick<Verified, 'checks'>[], text: string): BoardShapes {
   const posOf = positions(sheet), boards = new Map<string, BoardShapes[number]>();
   for (const { pos: name, op, args = {}, value } of held.flatMap(c => c.checks)) {
     const [orig, dest] = op === 'attacks' && value === true ? [args.from, args.to] : op === 'defenders' && value === 0 ? [args.square] : [];
@@ -283,7 +287,7 @@ const inText = (square: string, text: string) => new RegExp(`(?<![a-h])${square}
 
 /** The shapes Find plan draws on the lichess board: a green arrow for the plan's first move, and a circle on each idea
     target the plan's text names (the first 4, in idea order): red to attack, green to occupy. */
-export function planShapes(sheet: Pick<PlanFacts, 'fen' | 'best'>, ideas: PlanIdea[] | null, text: string): PlanShape[] {
+export function planShapes(sheet: Pick<PlanFacts, 'fen' | 'best'>, ideas: Pick<PlanIdea, 'targets'>[] | null, text: string): PlanShape[] {
   const [uci] = sanToUci(sheet.fen, [sheet.best.move]);
   const shapes: PlanShape[] = [{ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush: 'green' }], seen = new Set<string>();
   for (const { square, kind } of (ideas ?? []).flatMap(i => i.targets)) {

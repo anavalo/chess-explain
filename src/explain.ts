@@ -969,6 +969,12 @@ export async function bestLines(e: UciLink, from: Position, you: Color, nodes: n
   });
 }
 
+/** One position's eval from the side to move, in centipawns, and its best move (SAN), or 0 and '' with no legal move. */
+export async function weighOn(e: UciLink, pos: Position, nodes: number): Promise<{ cp: number; best: string }> {
+  const [{ score, pv }] = await search(e, pos, nodes);
+  return { cp: cpOf(score), best: pv.length ? san(pos, pv[0]) : '' };
+}
+
 const TRADE_PLIES = 12, TRADE_NODES = 500_000, CLOSE = 100; // how far into the two main lines a trade counts; the search per position for one on offer; centipawns
 const SHORT: Partial<Record<Role, string>> = { queen: 'Q', rook: 'R', bishop: 'B', knight: 'N' };
 

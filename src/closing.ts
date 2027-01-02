@@ -4,7 +4,7 @@
 // closedPlan() is a plan with its closing line; closingOf() reads a closed text back for the rule checks.
 import { DECLINED } from './explain.ts';
 import { claimsIn, verify, withoutTop } from './concepts.ts';
-import { PLAN_PICKER } from './prompt.ts';
+import { PLAN_PICKER, shown } from './prompt.ts';
 import { RULE_POOL } from './rules.ts';
 import type { Llm } from './explain.ts';
 import type { Claim, PlanSheet } from './concepts.ts';
@@ -68,19 +68,21 @@ async function ruleLine(sheet: PlanSheet, llm: Llm, model: string): Promise<stri
 /** The plan `text` with the `rule` line in its place (see closedPlan). */
 function placed(text: string, rule: string | null) {
   if (!rule || text === DECLINED) return text;
-  const lines = text.trimEnd().split('\n'), also = lines.findIndex(l => ALSO.test(l)), at = also < 0 ? lines.length : also;
-  return [lines.slice(0, at).join('\n').trimEnd(), rule, lines.slice(at).join('\n')].filter(Boolean).join('\n\n');
+  const first = shown(text), more = text.slice(first.length).trim();
+  const lines = first.split('\n'), also = lines.findIndex(l => ALSO.test(l)), at = also < 0 ? lines.length : also;
+  return [lines.slice(0, at).join('\n').trimEnd(), rule, lines.slice(at).join('\n'), more].filter(Boolean).join('\n\n');
 }
 
 /** 1 when the line after the advice line `i` is its "Here:" tie, else 0. */
 const tied = (lines: string[], i: number) => Number(/^\**Here:/.test(lines[i + 1] ?? ''));
 
-/** A closed text, read back for the rule checks. Returns {read, found}. `read` is what checkAnswer() (prompt.ts)
+/** A closed text without its folded part, read back for the rule checks. Returns {read, found}. `read` is what checkAnswer() (prompt.ts)
     reads and counts: the text without the closing sentence (a rule line's is the pool's, not the writer's; the advice
     line's habit is outside the word limit); the "Here:" tie stays. `found` is rule 15's problems, as checkAnswer()'s
     [{rule, problem}]: a tie over TIE words; an advice line that is not last, runs over ADVICE words or names a square,
     which ties the habit to one position. */
-export function closingOf(answer: string): Closing {
+export function closingOf(text: string): Closing {
+  const answer = shown(text);
   const found: RuleProblem[] = [];
   const flag = (problem: string) => found.push({ rule: 15, problem });
   const tie = count(answer.match(/^Here:(.*)$/m)?.[1]);

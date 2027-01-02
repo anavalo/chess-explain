@@ -7,16 +7,17 @@
 
 import { DECLINED, EQUAL_GAP, NODES, aboutEqual, factSheet, moveNo, planFacts, position, san, sanToUci } from './explain.ts';
 import { closedPlan, whole } from './closing.ts';
-import { explainShapes, planShapes, withConcepts, withPlan } from './concepts.ts';
-import { MODEL, stepModels } from './prompt.ts';
+import { explainShapes, planShapes, targetsOf, withConcepts, withPlan } from './concepts.ts';
+import { MODEL, shown, stepModels } from './prompt.ts';
 import { structureBox } from './structures.ts';
 import { winChance, writeAnswer, writePlan } from './writer.ts';
 import type { AboutEqualSheet, Engines, FactSheet, FullFactSheet, History, Llm, OnText, PlanFacts, Prepares, ScoredMove, SheetLine, TopLines } from './explain.ts';
 import { engineQuestions } from './questions.ts';
 import type { Questions } from './questions.ts';
+import type { Written } from './writer.ts';
 import type { AheadSpot, BoardPosition, BoardShapes, TabBoard } from './lichess.ts';
 import type { StructureBox } from './structures.ts';
-import type { DeepSheet, PlanIdea, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
+import type { DeepSheet, PlanIdea, PlanShape, PlanSheet, Verified, VerifiedConcept } from './concepts.ts';
 
 // ---- types ----
 
@@ -46,6 +47,7 @@ export interface PlanAnswer {
   text: string;
   facts: PlanSheet;
   ideas: PlanIdea[];
+  shapes: PlanShape[];
 }
 
 /** One row of a task's result. */
@@ -194,7 +196,8 @@ export function sheetCache() {
 }
 
 /** The answer for a fact sheet: a plain verdict when the moves are about equal (no LLM call), else the explainer's text,
-    after a deeper read when `depth` is on. `llm(system, facts, model, onText)` is one LLM call: ask() with the key, or a
+    after a deeper read when `depth` is on and the writer has no `questions` (one that can ask the engine finds the idea itself, and
+    the claims behind its text take the concepts' place in the shapes). `llm(system, facts, model, onText)` is one LLM call: ask() with the key, or a
     test stub. `model` is a pick (see stepModels): its ideas model makes the deeper read, its writer the text. `onStep(words)` hears which call comes next; `onText` streams the explainer's text (see ask). `recent`:
     reasons given for earlier moves of the line (see gameReasons); when there are any, the explainer's facts (never the
     proposer's) end with them as "recent_reasons". The text ends with the advice line the
@@ -207,17 +210,18 @@ export async function answer(facts: AboutEqualSheet | ExplainerSheet, llm: Llm, 
       + 'the engine sees no real difference between them. Either move is fine.' };
   }
   const { ideas, writer } = stepModels(model);
-  let concepts: VerifiedConcept[] | null = null, held: Verified[] | undefined, read: boolean | undefined;
-  if (depth) {
+  let concepts: VerifiedConcept[] | null = null, held: Pick<Verified, 'checks'>[] | undefined, read: boolean | undefined;
+  if (depth && !questions) {
     onStep('Looking for positional ideas');
     ({ facts, concepts, held, read } = await withConcepts(facts, llm, ideas));
   }
   const sheet = facts; // without the recent reasons
   if (recent?.length) facts = { ...facts, recent_reasons: recent };
   onStep('Asking the model');
-  const text = whole(await writeAnswer(facts, llm, writer, onText, questions));
+  const { text: written, held: said } = await writeAnswer(facts, llm, writer, onText, questions), text = whole(written);
+  if (questions) held = said;
   onText?.(text); // checked, so it can differ from the last piece streamed
-  return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, text) };
+  return { text, facts, concepts, read, shapes: held && explainShapes(sheet, held, shown(text)) };
 }
 
 /** A task's result is what the panel shows for it, in the words the user reads: {head, rows, text, lines, note, shapes,
@@ -284,21 +288,30 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
 }
 
 /** The plan for a plan sheet, as answer() is for a fact sheet: the plan ideas of `model`'s ideas model (a pick, see
-    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. When none held the writer goes by the engine's
+    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. With `questions` the writer finds the ideas itself. When none held the writer goes by the engine's
     lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closedPlan() in
     closing.ts): beside the writer, the ideas model picks a rule line for a positional plan. Returns {text, facts,
     ideas}. The eval starts here from a saved sheet. */
 export async function planAnswer(sheet: PlanFacts, llm: Llm, { model = MODEL, onStep = () => {}, questions }: PlanOptions = {}): Promise<PlanAnswer> {
-  onStep('Looking for plan ideas');
   // the planner plans the best line only; the writer gets the about-as-good move for one sentence
   const { also_good = null, ...rest } = sheet;
   const by = stepModels(model);
-  const { facts: planned, ideas, read } = await withPlan(rest, llm, by.ideas);
-  // no idea held is no reason to stop: the engine's lines carry the plan
-  if (!read) throw new Error('Could not read the plan ideas in the reply.');
-  const facts = { ...planned, also_good };
+  let facts: PlanSheet = { ...sheet, verified_plan_ideas: null }, ideas: PlanIdea[] = [], said: Written['held'] = [];
+  if (!questions) {
+    onStep('Looking for plan ideas');
+    const got = await withPlan(rest, llm, by.ideas);
+    // no idea held is no reason to stop: the engine's lines carry the plan
+    if (!got.read) throw new Error('Could not read the plan ideas in the reply.');
+    facts = { ...got.facts, also_good };
+    ideas = got.ideas ?? [];
+  }
   onStep('Asking the model');
-  return { text: await closedPlan(() => writePlan(facts, llm, by.writer, questions), facts, llm, by.ideas), facts, ideas: ideas ?? [] };
+  const text = await closedPlan(async () => {
+    const w = await writePlan(facts, llm, by.writer, questions);
+    said = w.held;
+    return w.text;
+  }, facts, llm, by.ideas);
+  return { text, facts, ideas, shapes: planShapes(facts, questions ? said.map(c => ({ targets: targetsOf(c) })) : ideas, shown(text)) };
 }
 
 /** The Find plan task: the plan sheet and its planAnswer(), plus its result (see explainMove), whose shapes are
@@ -316,7 +329,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { histor
     text: a.text,
     lines: [best.line_with_evals, also_good?.line_with_evals, ...topAsLines(fen, a.facts.top, opts.questions?.seen)].filter((l): l is string => !!l),
     note: null,
-    shapes: [[fen, planShapes(a.facts, a.ideas, a.text)], ...structure?.there ?? []],
+    shapes: [[fen, a.shapes], ...structure?.there ?? []],
     structure,
   } };
 }

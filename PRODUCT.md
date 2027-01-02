@@ -29,8 +29,8 @@ of the store pages read on 2026-12-29, most name no level and a few name beginne
 
 Who is better, how bad a move is and what wins or loses come from engine facts computed on the user's machine.
 The explainer may add typical plans of its own, worded as ideas. It sends the board checks behind its claims; the
-extension runs them and plays through every line in the text, and sends a text with a fault back once. Positional ideas
-are run as checks too and thrown away when a check does not hold. When the two moves are about as
+extension runs them and plays through every line in the text, and sends a text with a fault back once. With Ask Stockfish on, Stockfish also
+weighs the lines in the text. When the two moves are about as
 good, the product says so instead of manufacturing a reason. There is no server of ours.
 
 ## Operating Context
@@ -40,8 +40,9 @@ good, the product says so instead of manufacturing a reason. There is no server 
 - By default the panel compares lichess's top engine move with the next game move. The user can play
   another move on the board, or type one, to compare with instead.
 - Moves in the answer are links that play their line on the lichess board.
-- **Ask Stockfish** is an optional switch, off by default: the model tries moves of its own with Stockfish before it
-  writes, at the cost of one more model reply and several seconds.
+- **Ask Stockfish** is a switch, on by default: the model tries moves of its own with Stockfish before it
+  writes, Stockfish checks the lines in its text, and what is not needed is folded under "More to check". Off, a separate
+  call proposes positional ideas first, and an idea with a check that does not hold is thrown away.
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
 - In a known pawn structure, Find plan also names it, says what it is about and lists the usual plans of the side to move,
@@ -68,8 +69,8 @@ Other product facts:
   analysis and the model call. Under the verdict it offers Find plan for the position; nothing runs
   until the user clicks.
 - **No evaluation numbers in answers.** Answers use words, not centipawns.
-- **Two models, named only in the picker.** The settings offer a split (the default): Claude Fable 5.2
-  for the ideas call, Claude Opus 5.6 for the writing. They also offer each model alone, which then makes
+- **Two models, named only in the picker.** The settings offer a split (the default): Claude Opus 5.6
+  for the writing, Claude Fable 5.2 for a plan's rule of thumb and, with Ask Stockfish off, the ideas call. They also offer each model alone, which then makes
   every call of a request. Other panel text says "the model".
 - **OpenRouter keys need no version numbers kept up to date.** They get two choices: Claude by OpenRouter's names for
   the newest Fable and Opus (the default), and Auto, where OpenRouter picks from the two model families named in
@@ -98,8 +99,8 @@ Other product facts:
   decisive point more often.
 - `eval-sets/club-60.json`: 60 quiet positions from rapid and classical lichess games between players rated 1900-2350
   there, roughly 1600-2100 over the board.
-- Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation, and by estimate 4 to 6 more
-  with Ask Stockfish. Fable 5.2 costs twice as much per token; the default split pays that on the ideas call only.
+- Cost with Opus (5.5 and 5.6 have the same prices): about 5 to 10 cents an explanation with Ask Stockfish off,
+  by estimate. On, it is about the same before thinking as the default split's two calls, also by estimate. Fable 5.2 costs twice as much per token.
   Neither was measured (README, Cost).
 - `PRIVACY.md`: what leaves the browser and where it goes.
 - There are no testimonials, user counts, or press. Future work must not invent them.

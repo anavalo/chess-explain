@@ -96,6 +96,10 @@
   .answer a[aria-current] { box-shadow: inset 0 0 0 1px var(--accent); } /* the move on the board */
   .answer code { font: 13px ui-monospace, monospace; }
   .answer .closing { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  .answer details { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .answer summary { width: fit-content; padding: 2px 3px; margin: 0 -3px; border-radius: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .answer summary:hover { color: var(--text); }
+  .answer details > :not(summary) { margin: 10px 0 0; }
   .structure { font-size: 14px; }
   .structure h3 { margin-bottom: 4px; }
   .structure p:has(+ ul) { font-size: 13px; color: var(--muted); }
@@ -129,10 +133,10 @@
   </div>
   <div class="field" role="radiogroup" aria-labelledby="model-label">
     <div class="field-head" id="model-label">Model</div>
-    <label class="pick"><input type="radio" name="model" value="claude-fable-5-2+claude-opus-5-6" autocomplete="off" checked>Fable 5.2 for the ideas, Opus 5.6 writes<small>Default</small></label>
+    <label class="pick"><input type="radio" name="model" value="claude-fable-5-2+claude-opus-5-6" autocomplete="off" checked>Opus 5.6 writes, Fable 5.2 helps<small>Default</small></label>
     <label class="pick"><input type="radio" name="model" value="claude-opus-5-6" autocomplete="off">Opus 5.6<small>Lowest cost</small></label>
     <label class="pick"><input type="radio" name="model" value="claude-fable-5-2" autocomplete="off">Fable 5.2<small>Highest cost, slowest</small></label>
-    <label class="pick router"><input type="radio" name="model" value="~anthropic/claude-fable-latest+~anthropic/claude-opus-latest" autocomplete="off">Claude Fable for the ideas, Claude Opus writes<small>Default, the newest versions your OpenRouter settings allow</small></label>
+    <label class="pick router"><input type="radio" name="model" value="~anthropic/claude-fable-latest+~anthropic/claude-opus-latest" autocomplete="off">Claude Opus writes, Claude Fable helps<small>Default, the newest versions your OpenRouter settings allow</small></label>
     <label class="pick router"><input type="radio" name="model" value="openrouter/auto" autocomplete="off">Auto<small>OpenRouter picks the model each time. Cost varies</small></label>
   </div>
 </section>
@@ -141,13 +145,13 @@
     <input id="move" placeholder="Move (optional)" aria-label="Move to compare with, optional" autocomplete="off" spellcheck="false">
     <button id="go">Explain</button>
   </form>
-  <label class="toggle"><span>Ask Stockfish <small>the model tries more moves first: slower, costs more</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
+  <label class="toggle"><span>Ask Stockfish <small>the model tries moves and checks its lines: slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off" checked></label>
   <div id="out-explain" class="out"></div>
   <p class="hint">Why the engine's top move beats the next game move, or your own: play it on the board, or type it above.</p>
 </section>
 <section data-view="plan" hidden>
   <button id="plan" type="button">Find plan</button>
-  <label class="toggle"><span>Ask Stockfish <small>the model tries more moves first: slower, costs more</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
+  <label class="toggle"><span>Ask Stockfish <small>the model tries moves and checks its lines: slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off" checked></label>
   <div id="out-plan" class="out"></div>
   <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.</p>
 </section>
