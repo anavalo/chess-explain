@@ -196,7 +196,8 @@ export function sheetCache() {
 }
 
 /** The answer for a fact sheet: a plain verdict when the moves are about equal (no LLM call), else the explainer's text,
-    after a deeper read when `depth` is on. `llm(system, facts, model, onText)` is one LLM call: ask() with the key, or a
+    after a deeper read when `depth` is on and the writer has no `questions` (one that can ask the engine finds the idea itself, and
+    the claims behind its text take the concepts' place in the shapes). `llm(system, facts, model, onText)` is one LLM call: ask() with the key, or a
     test stub. `model` is a pick (see stepModels): its ideas model makes the deeper read, its writer the text. `onStep(words)` hears which call comes next; `onText` streams the explainer's text (see ask). `recent`:
     reasons given for earlier moves of the line (see gameReasons); when there are any, the explainer's facts (never the
     proposer's) end with them as "recent_reasons". The text ends with the advice line the
@@ -287,7 +288,7 @@ export async function explainMove(engines: Engines, req: MoveRequest, llm: Llm, 
 }
 
 /** The plan for a plan sheet, as answer() is for a fact sheet: the plan ideas of `model`'s ideas model (a pick, see
-    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. When none held the writer goes by the engine's
+    stepModels) checked on the board (withPlan), then its writer writes the plan from the ideas that held. With `questions` the writer finds the ideas itself. When none held the writer goes by the engine's
     lines alone; no idea list in the planner's reply throws, and the writer is never called. The text comes with its closing line (closedPlan() in
     closing.ts): beside the writer, the ideas model picks a rule line for a positional plan. Returns {text, facts,
     ideas}. The eval starts here from a saved sheet. */

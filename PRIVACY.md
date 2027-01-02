@@ -36,8 +36,8 @@ click goes to Anthropic or OpenRouter.
   choice, which another company may run, reads the request too. OpenRouter's
   [privacy policy](https://openrouter.ai/privacy) and those of the companies that run these models apply.
 
-With **Ask Stockfish** on, the model also asks for moves to be tried. Stockfish's lines for them go to the same company, and
-your username is checked with lichess again before each round of questions.
+With **Ask Stockfish** on, as it is by default, the model also asks for moves to be tried. Stockfish's lines for them go to the same company, and
+your username is checked with lichess again before each round of questions and before Stockfish checks the finished text.
 
 Stockfish runs inside the extension; no analysis is sent anywhere else.
 

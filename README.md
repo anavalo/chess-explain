@@ -88,17 +88,19 @@ profile only) and does not repeat them unless they decide the move.
 When both moves are within 0.3 pawns, it says so and skips the rest of the analysis and the LLM call. Sometimes the honest answer is
 "either move is fine".
 
-Before the answer, the extension asks the model for the positional ideas behind the better
-move (a weak square, a bad bishop, an open file), each backed by board checks: which piece stands where,
-what it attacks, whether a pawn can ever cover a square. The extension runs every check on the board and
-throws away any idea with a check that does not hold, then writes the answer with the ideas that passed.
+Before it writes, the model may try moves of its own: "what if Black just takes?". The extension plays those moves from
+your position and gives it Stockfish's three best lines there, for at most 8 questions in 3 rounds. The model backs its
+claims with board checks (which piece stands where, what it attacks, whether a pawn can ever cover a square), and the
+extension runs them. Then Stockfish goes over the lines in the finished text: who stands better where each one ends, and
+whether a move in it is a mistake the text does not mention. A word for the size of an edge is set right on the spot; a text
+with any other fault goes back to the model once. What is worth knowing but not needed is folded under **More to check**.
+Lichess is asked again before each round, and before that last check, whether you are playing a game.
 
-With the **Ask Stockfish** switch on (under the Explain and Find plan buttons, off by default), the writing model may try moves of its own before it
-writes: "what if Black just takes?". The extension plays those moves from your position and gives it Stockfish's three
-best lines there, for at most 8 questions in 3 rounds. Lichess is asked again before each round whether you are playing a
-game, and if you are, no answer is written. On 40 new positions from club games, two graders each, the answers written this
-way were preferred 72 times and the others 8; they were easier to follow 20 times, the others 32, with 28 ties.
-Claude wrote and graded them.
+The **Ask Stockfish** switch under the Explain and Find plan buttons turns this off. The model is then first asked for the
+positional ideas behind the better move, the extension throws away any idea with a board check that does not hold, and the
+answer is written from the ideas that passed. That is how every answer was written by default up to version 1.1.2. On 40
+new positions from club games, two graders each, the answers with the switch on were preferred 62 times and the others 15,
+with one tie; the two were about as easy to follow (21 to 23, with 34 ties). Claude wrote and graded them.
 
 The checks that passed are also drawn on the lichess board, where the answer names their squares: a green arrow
 for what your piece attacks or guards, a red one for your opponent's, a yellow circle around a piece with no
@@ -121,12 +123,11 @@ Sometimes there is no blunder to explain, only a position and the question of wh
 
 1. **Stockfish 19** finds the best move and its line, with the same labels as above, and what the
    opponent threatens.
-2. The model proposes one to three plan ideas (a weak pawn to attack, a square for a
-   knight, a file to take), each backed by board checks. The extension runs every check on the board
-   and throws away any idea with a check that does not hold.
-3. The writing model says who stands better, which move to play and why, and what both sides want next. It gets the
-   ideas that passed and the engine's three best moves, and its text is checked like an explanation. When no idea passes,
-   it goes by the engine's moves alone.
+2. The model gets the engine's three best moves, tries moves of its own with Stockfish, and looks for the one to three plan
+   ideas that matter (a weak pawn to attack, a square for a knight, a file to take).
+3. It says who stands better, which move to play and why, and what both sides want next. The text is checked like an
+   explanation. With Ask Stockfish off, a separate call proposes the ideas, and only those whose board checks hold reach
+   the writer.
 4. A positional plan may end with a rule of thumb from the chess books, when one fits what the engine's line does: a
    `Rule:` line with the rule, and a `Here:` line that ties it to a square, piece or pawn on the board. A separate call
    picks at most one rule from a fixed list of 237 and backs it with board checks; the extension drops the rule when a
@@ -200,24 +201,26 @@ the model and, with Auto, to a second model that chooses it; your lichess userna
 ## Cost
 
 You pay the company your key is from for what you use. The figures here are for an Anthropic key; OpenRouter is at the end. An explanation is written by Claude Opus 5.6, with effort set to high
-so it thinks the facts through before it writes. A
-model is first asked for the positional ideas, so an explanation is two calls. By default that first call
-goes to Claude Fable 5.2 (see below); the figures here are for Opus making both calls, with token counts from Opus 5.5 (Opus 5.6 has the same prices). The engines do the
+so it thinks the facts through before it writes. The engines do the
 heavy lifting for free on your own machine; the model only has to put a one-page fact sheet into words.
 
+With **Ask Stockfish** off, a model is first asked for the positional ideas, so an explanation is two calls. By default that first call
+goes to Claude Fable 5.2 (see below); the figures here are for Opus making both calls, with token counts from Opus 5.5 (Opus 5.6 has the same prices).
 At Anthropic's prices as of October 2026 ($4 per million input tokens, $20 per million output tokens), the
 call that writes the answer sends about 4,000 tokens, half of them the system prompt, and gets back about 700: the
 text and the board checks behind it. These two are estimates from the length of the text. The call for the positional ideas sends about 2,300 and gets back about 270. That comes to about 4 or 5
 cents. A text that fails a check is written once more, which was needed for 1 of 86 answers. The model's thinking comes on top and was not measured; each 1,000 thinking tokens adds about 2 cents
 to a call. So an explanation costs about 5 to 10 cents.
-With **Ask Stockfish** on, the writer makes about four questions and one more reply per answer. By estimate that adds about 2 cents before thinking, so 4 to 6 cents
-in all; it also adds several seconds of Stockfish. The cost was not measured.
+With **Ask Stockfish** on, as it is by default, there is no call for the ideas. The writer asks about eight questions in two rounds, each one more reply, and
+writes a longer text, and about one text in five is written once more. By estimate from the length of the texts that costs about as
+much, before thinking, as the two calls of the default setting below do with the switch off. It also takes about 10 to 20 seconds more of Stockfish. Neither
+the cost nor the thinking was measured.
 A positional plan has one more call, which picks its rule of thumb: it sends the list of rules, about 6,000 tokens, and
 the plan's fact sheet. By estimate that adds about 3 cents with Opus 5.6 or 6 with Fable 5.2 on a first call, before
 thinking, and less while the prompt is still cached; it was not measured.
 
-The default setting splits the work: Fable 5.2 makes the ideas call (the positional ideas, or the plan
-ideas) and picks a plan's rule line, Opus 5.6 writes. Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
+The default setting splits the work: Opus 5.6 writes, and Fable 5.2 picks a plan's rule line and, with Ask Stockfish off, makes
+the ideas call (the positional ideas, or the plan ideas). Fable 5.2 costs twice as much per token ($8 per million input tokens, $40 per
 million output tokens) and takes longer, and only those two calls pay that. At the token counts above the
 ideas call then costs about 3 cents instead of 1.5, before thinking; the cost per explanation was not
 measured. With Opus 5.5 as the writer, on 126 positions from three chess books, this setting gave the book's reason more
@@ -237,8 +240,8 @@ call, so on a small balance it can refuse one: the answer or plan then does not 
 
 The system prompts are cached for 5 minutes where they are long enough for that, so a second explanation within 5 minutes costs a little less. Asking about the same move
 again (the same position, the same two moves compared, the same Ask Stockfish setting, model and extension version) shows the
-saved answer, for free. A plan is two calls to the model: one for the ideas, one for the text. A positional plan
-has a third, which picks its rule of thumb.
+saved answer, for free. A positional plan
+has one more call to the model than a tactical one: it picks the rule of thumb.
 
 ## Development
 
@@ -253,6 +256,7 @@ The extension is TypeScript in `src/`, with no UI framework. The model's questio
 | `src/prompt.ts`            | The writers' prompts, the sheet legend the judge gets, the concept proposer's prompt and the rule checks the eval runs on each answer. |
 | `src/writer.ts`            | The writer's call: the facts it gets, how bad a move is and who stands better in words, and the checks on its text. |
 | `src/questions.ts`         | The writer's questions to Stockfish: the tool it may call, its limits and the fair-play check before each round. |
+| `src/doubts.ts`            | What Stockfish says against the lines in a finished text: who stands better at their end, and mistakes not called so. |
 | `src/agent.ts`             | A model call with that tool, for either company's key, on Vercel's AI SDK. |
 | `src/concepts.ts`          | The deeper read: the board checks behind each positional idea the proposer suggests, and their wording on the fact sheet. |
 | `src/closing.ts`           | The closing line: for a plan, the rule picker's call, the rule line it makes and where it goes in the text.   |
@@ -283,7 +287,7 @@ ANTHROPIC_API_KEY=... node src/cli.ts "<FEN>" <move> [--vs <move>] [--nodes <N>]
 
 `--no-llm` prints the fact sheet the model would see, and needs no API key. It is the best way to see
 what an explanation is built from. `--deep` checks positional ideas before the answer, as the panel
-always does, and prints the sheet with them. An OpenRouter key goes in the same variable, with a `--model` of
+does with Ask Stockfish off, and prints the sheet with them. An OpenRouter key goes in the same variable, with a `--model` of
 OpenRouter's, such as `openrouter/auto`.
 
 ### Tests
@@ -312,7 +316,7 @@ This explains the 132 quiet positions in `eval-sets/quiet-132.json`, from liches
 wins on position rather than with a tactic, and writes one fact sheet and answer per position to `out-dir` (default `eval-out/`). Run
 it before and after a change and diff the two folders. `--no-llm` writes the fact sheets only.
 `--model ID` picks the model, or two as `IDEAS+WRITER` (default: Fable 5.2 for the ideas, Opus 5.6 writes). `--deep` checks positional ideas before each answer, as the
-panel always does, and tells the judge what the checked ideas on a sheet mean; to compare a deep run
+panel does with Ask Stockfish off, and tells the judge what the checked ideas on a sheet mean; to compare a deep run
 with a plain one, judge both with `--deep`. `--facts DIR` reuses the fact sheets in `DIR`
 instead of running the engines, so a prompt or model change takes a minute or two instead of half an hour.
 `out-dir/summary.txt` lists the rule checks each answer fails: over 180 words, raw labels, a space after a move

@@ -15,7 +15,7 @@ const MAX_WEIGHED = 30; // positions for one text
 const NEAR = 15; // centipawns by which a word may miss its range
 // the words for who stands better, as standing() has them, with the range each stands for
 const SIZES: [words: RegExp, low: number, high: number, name: string][] = [
-  [/(?<!\bmaterial (?:\w+ )?)\b(?:equal|level|balanced)\b(?! (?:material|number|pawns|pieces))/gi, 0, 30, ''],
+  [/(?<!\bmaterial (?:\w+ )?)\b(?:equal|level|balanced)\b(?! (?:material|number|pawns|pieces|(?:game|position) (?:into|becomes|turns)))/gi, 0, 30, ''],
   [/\bslightly better\b|\b(?:small|slight) (?:edge|advantage|plus)\b/gi, 30, 70, 'slightly better'],
   [/\bclearly better\b|\bclear (?:edge|advantage|plus)\b/gi, 70, 150, 'clearly better'],
   [/\bmuch better\b|\b(?:big|large) (?:edge|advantage|plus)\b/gi, 150, 200, 'much better'],
@@ -112,8 +112,8 @@ export async function doubts(runs: Run[], plain: string, fen: string, known: str
 export function resized(text: string, sizes: Doubts['sizes']): string {
   const raw = [...text].flatMap((c, i) => (c === '*' ? [] : [i]));
   return [...sizes].sort((a, b) => b.at - a.at).reduce((t, { at, words, right }) => {
-    const from = raw[at], only = /\bonly $/i.exec(t.slice(0, from))?.[0].length ?? 0;
-    return t.slice(from, from + words.length) === words ? t.slice(0, from - only) + right + t.slice(from + words.length) : t;
+    const from = raw[at];
+    return t.slice(from, from + words.length) === words ? t.slice(0, from).replace(/\bonly (\**)$/i, '$1') + right + t.slice(from + words.length) : t;
   }, text);
 }
 
