@@ -495,7 +495,8 @@ ${idea}
 Then write. The answers count as engine lines, with the "standing" words they give, but not a line after a "pass": that is
 play the opponent would not allow, so tell it as an idea. Spend your second line of moves, if you use one, on the
 answer this player would most want: it belongs in the text, not in the part below. The word limit stays the same: a question whose
-answer changes nothing is left out. At most eight single moves in a row, both sides counted. Never mention that you asked, or
+answer changes nothing is left out. Play a line no further than its point: six single moves are usually enough, both sides counted,
+and eight are the most. Between one more line and a plainer text, take the plainer text and put the line below. Never mention that you asked, or
 the tool. In the checks, name only the positions listed above.
 
 After the text${closing}, and before the checks, write a line "${MORE}" and under it five to nine bullets, at most ${words} words in all.
