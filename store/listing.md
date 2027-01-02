@@ -66,7 +66,7 @@ How it works:
   extension checks each idea on the board and drops those that do not hold.
 - The answer is checked too: the extension plays through every line of moves in it, and runs the board checks
   Claude gives for its claims. If something does not hold, the answer is sent back once to be corrected.
-- With the Ask Stockfish switch on (it is off by default; on is slower), and always in a plan for your own move, Claude skips that step and tries moves of its
+- With the Ask Stockfish switch on (it is off by default; on is slower), Claude skips that step and tries moves of its
   own with Stockfish before it writes. Stockfish then also looks at the lines in the finished answer, and extra
   points are folded under "More to check".
 
