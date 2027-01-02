@@ -541,12 +541,15 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     'Symmetrical Benoni': 'pp3ppp/3p4/2pP4/2P5/8/PP3PPP', 'Closed Spanish centre': '5ppp/p2p4/1p1Pp3/2p1P3/2P5/PP3PPP',
     "King's Indian centre with an open c-file": 'pp3p1p/3p2p1/3Pp3/4P3/8/PP3PPP',
     "King's Indian centre with a pawn on c5": 'pp3p1p/3p2p1/2pPp3/2P1P3/8/PP3PPP', "King's Indian centre": 'ppp2p1p/3p2p1/3Pp3/2P1P3/8/PP3PPP',
-    "King's Indian centre with e4 free for a piece": 'ppp4p/3p4/3Ppp2/2P5/8/PP3PPP', "Open King's Indian centre": 'pp3p1p/2pp2p1/8/2P1P3/8/PP3PPP',
+    "King's Indian centre with e4 free for a piece": 'ppp4p/3p4/3Ppp2/2P5/8/PP3PPP', "King's Indian centre with tension": 'ppp2p1p/3p2p1/4p3/2PPP3/8/PP3PPP', "Open King's Indian centre": 'pp3p1p/2pp2p1/8/2P1P3/8/PP3PPP',
     'Fixed centre, e4 against e5, with the d-file open': 'pp3ppp/2p5/4p3/2P1P3/8/PP3PPP',
     'French structure with a backward e-pawn': 'pp4pp/4p3/3p4/3P4/8/PP3PPP', 'French structure with d4 free for a piece': 'pp3ppp/4p3/3pP3/8/8/PPP2PPP',
     'French pawn chain': 'pp3ppp/4p3/2ppP3/3P4/2P5/PP3PPP', 'Queenside space with a pawn on c5': 'pp3ppp/4p3/2Pp4/3P4/8/PP3PPP',
     'Dragon structure': 'pp2pp1p/3p2p1/8/4P3/8/PPP2PPP', 'Scheveningen structure': '1p3ppp/p2pp3/8/4P3/8/PPP2PPP',
-    'Caro-Kann structure': 'pp3ppp/2p1p3/8/3P4/2P5/PP3PPP', 'Slav structure': 'pp3ppp/2p1p3/8/3P4/4P3/PP3PPP',
+    'Caro-Kann structure': 'pp3ppp/2p1p3/8/3P4/2P5/PP3PPP', "Slav and Queen's Gambit Accepted centre": 'pp3ppp/2p1p3/8/3P4/4P3/PP3PPP',
+    "Queen's Gambit with the pawn still on c4": 'pp3ppp/2p1p3/8/2pP4/4P3/PP3PPP', 'Sicilian with pawns on d7 and e6': '1p1p1ppp/p3p3/8/4P3/8/PPP2PPP',
+    'French pawn chain with a pawn on c4': 'pp3ppp/4p3/3pP3/2pP4/2P5/PP3PPP', 'Kingside majority with an advanced e-pawn': 'ppp2ppp/8/3pP3/3P4/8/PP3PPP',
+    'Spanish and Philidor centre': 'ppp2ppp/3p4/4p3/3PP3/2P5/PP3PPP',
     'Grünfeld centre': 'pp2pp1p/6p1/8/3PP3/8/P4PPP', 'Queenside majority against kingside majority': 'pp3ppp/4p3/8/8/2P5/PP3PPP',
     'Italian and Spanish centre': '1pp2ppp/p2p4/4p3/4P3/2PP4/PP3PPP', 'Symmetrical centre with an open c-file': 'pp3ppp/4p3/3p4/3P4/4P3/PP3PPP',
     'Exchange French structure': 'pp3ppp/2p5/3p4/3P4/2P5/PP3PPP',
@@ -565,8 +568,8 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
     for (const [side, other] of ['wb', 'bw']) {
       const got = structurePlans(position(`${board} ${side} - - 0 1`)), round = structurePlans(position(`${back} ${other} - - 0 1`));
       // an opening's name says so when the colours are reversed, except where both sides fit and White's view is taken
-      const twin = /Symmetrical centre|Exchange French|Italian/.test(name), opening = STRUCTURES.find(s => s.name === name)!.opening;
-      assert.deepEqual([got?.name, round?.name], [name, opening && !twin ? `${name}, colours reversed` : name]);
+      const twin = /Symmetrical centre|Exchange French|Italian/.test(name), { opening, theirs } = STRUCTURES.find(s => s.name === name)!, called = theirs && !twin ? name.replace(/([a-h])([1-8])/g, (_, f, r) => f + (9 - r)) : name;
+      assert.deepEqual([got?.name, round?.name], [name, !opening || twin ? called : opening === true ? `${called}, colours reversed` : opening]);
       assert.ok(got!.plans.length, `${name}: no plan for ${side}`);
       assert.doesNotMatch(got!.idea + round!.idea + got!.plans.map(x => x.text).join(), /[{}]/);
       if (twin) continue;
@@ -576,6 +579,22 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
       assert.equal(turn(round!.idea).replace(/White|Black/g, c => (c === 'White' ? 'Black' : 'White')), got!.idea, name);
     }
   }
+  // White's c4 against d6 and e5 is a King's Indian or an English, whatever that is with colours reversed
+  const called = (p: string, side = 'b') => structurePlans(position(`r1bqnrk1/${p}/R1BQNRK1 ${side} - - 0 1`))?.name;
+  for (const side of ['w', 'b']) {
+    assert.equal(called('ppp2p1p/3p2p1/4p3/2PPP3/6P1/PP3P1P', side), "King's Indian centre with tension");
+    for (const p of ['ppp2p1p/3p2p1/4p3/2P5/3P2P1/PP2PP1P', 'pp3p1p/2pp2p1/4p3/2P1P3/3P2P1/PP3P1P']) assert.equal(called(p, side), "King's Indian centre against the English");
+    assert.equal(called('pp3p1p/4p1p1/2pp4/4P3/3P2P1/PPP2P1P', side), "King's Indian Attack centre");
+    assert.equal(called('pp3ppp/4p3/2pp4/3P4/2P1P3/PP3PPP', side), 'London and Colle centre');
+  }
+  // one pawn that the rule overlooked makes it another structure, or none of them
+  for (const [p, name] of [
+    ['pp1p1ppp/p3p3/8/4P3/8/PPP2PPP', 'Sicilian with pawns on d7 and e6'], ['1p3ppp/p2pp3/8/4P3/8/PPP2PPP', 'Scheveningen structure'], ['1p3ppp/p2pp3/8/3pP3/8/PPP2PPP', undefined],
+    ['ppp2ppp/3p4/4p3/3PP3/8/PPP2PPP', 'Spanish and Philidor centre'], ['pp3ppp/2p5/3pP3/3P4/8/PP3PPP', 'Kingside majority with an advanced e-pawn'],
+    ['pp3ppp/4p3/3pP3/2pP4/2P5/PP3PPP', 'French pawn chain with a pawn on c4'], ['pp3ppp/4p3/3pP3/3p4/8/PPP2PPP', undefined], ['pp2pp1p/3p2p1/8/3pP3/8/PPP2PPP', undefined],
+  ] as const) for (const side of ['w', 'b']) assert.equal(called(p, side), name, p);
+  // a centre that is Black's is named with the squares it stands on
+  assert.equal(called('ppp2ppp/8/4p3/8/3P4/PPP2PPP'), 'Half-open centre, e5 against d3');
   // the text: the idea, then the plans of the side to move alone; a pawn's way starts where it stands; the plan the
   // engine's line plays comes first and says so
   const carlsbad = 'r2qr1k1/pp1nbppp/2p2n2/3p4/3P4/1PNBPN2/P1Q2PPP/R4RK1', c5 = /Free the position with c6-c5/;
@@ -600,7 +619,7 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   // a position with none of its own gets the one the line leads to, with that one's plans and its pawns on that board
   const half = 'r2q1rk1/pp2bppp/2p1pn2/3N4/3P4/4PN2/PP3PPP/R1BQKB1R b KQ - 0 9';
   assert.match(text(half, '9... you exd5 (+0.30) 10. opp Bd3 (+0.30) 10... you Re8 (+0.30)'), /^### Carlsbad structure\n\nStockfish's line leads to this pawn structure with 9\.\.\.exd5\.\n/);
-  assert.match(text(half), /^### Slav structure/); // before the engines have run
+  assert.match(text(half), /^### Slav and Queen's Gambit Accepted centre/); // before the engines have run
   const tension = 'r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8';
   assert.equal(structureBox(position(tension)), null);
   const led = structureBox(position(tension), ['8. you cxd5 (+0.30) 8... opp exd5 (+0.30) 9. you dxc5 (+0.30) 9... opp Bxc5 (+0.30) 10. you Na4 (+0.30)'])!;
@@ -613,6 +632,9 @@ await assert.rejects(withConcepts({ fen: start }, () => assert.fail('called the 
   const plans = (fen: string) => structurePlans(position(fen))!.plans.map(x => x.text).join('\n');
   assert.doesNotMatch(plans('r2qr1k1/pp3ppp/2p5/3p4/3P4/4P3/P4PPP/R2Q1RK1 w - - 0 20'), /Minority|knight/);
   assert.doesNotMatch(plans('r2q1rk1/pp2nppp/2n1p3/8/3P4/2p5/PP3PPP/R1BQ1RK1 w - - 0 15'), /light-squared/);
+  // nor one for a piece on a square that a pawn covers: e4 here; a pawn's way names each square it has to stop on
+  assert.doesNotMatch(plans('r1bqnrk1/pp3ppp/2p5/3p4/3P4/4PP2/PP4PP/R1BQNRK1 b - - 0 12'), /e4/);
+  assert.match(plans("r1bqnrk1/ppp2p1p/3p2p1/3Pp3/4P3/8/PPP2PPP/R1BQNRK1 w - - 0 12"), /c2-c4-c5/);
   // no structure, or too few pieces left for its plans
   assert.equal(structureBox(position(start)), null);
   assert.equal(structurePlans(position('6k1/pp3ppp/4p3/8/3P4/8/PP3PPP/3R2K1 w - - 0 30')), null);
