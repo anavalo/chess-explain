@@ -45,7 +45,7 @@ good, the product says so instead of manufacturing a reason. There is no server 
   checks the lines in its text, and what is not needed is folded under "More to check".
 - **Find plan** asks for a plan for the side to move, in its own Plan tab next to Explain. It is on the
   branch `feat/find-plan`.
-- **Plan for my move**, in the Plan tab, gives a plan for a move the player has in mind: not the best plan, but one good enough to
+- **For my move**, in the Plan tab, gives a plan for a move the player has in mind: not the best plan, but one good enough to
   play. The model tries it out with Stockfish first. When no good plan goes with the move, it says so.
 - In a known pawn structure, Find plan also names it, says what it is about and lists the usual plans of the side to move,
   from a fixed list and the board alone. The engine's lines then mark the plans they carry out and the structure they lead to.

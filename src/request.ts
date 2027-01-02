@@ -326,7 +326,7 @@ export async function findPlan(engines: Engines, fen: string, llm: Llm, { move, 
   const structure = structureBox(position(fen), c ? [] : [best.line_with_evals, ...near]); // the box speaks of Stockfish's line: not the one of the player's own move
   return { ...a, result: {
     head: { label: c ? `Plan for ${c.move}` : `Plan for ${side_to_move}`, pill: c ? (goodEnough(c) ? 'Good enough' : 'Not good enough') : plan_kind === 'tactical' ? 'Tactical' : 'Positional' },
-    rows: c ? [row(c.move === c.best_move ? 'best' : c.best_cp - c.cp < EQUAL_GAP * 100 ? 'also' : 'compared', `your move, ${grade}`, best),
+    rows: c ? [row(c.move === c.best_move ? 'best' : goodEnough(c) ? 'also' : 'compared', `your move, ${grade!.replace(' as the best move', '').replace('best move', 'best')}`, best),
       ...c.move === c.best_move ? [] : [row('best', 'engine move', { move: c.best_move, latest_sf_eval: c.best_eval })]]
       : [row('best', 'first move', best), ...also_good ? [row('also', 'about as good', also_good)] : []],
     text: a.text,

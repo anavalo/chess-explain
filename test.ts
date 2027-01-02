@@ -20,7 +20,8 @@ import { STRUCTURES, structureBox, structurePlans } from './src/structures.ts';
 import { KINDS, cornerDraw, endNotes, hasOpposition, holes, imbalances, kingNearerCentre, route, isOutpost, leafDiff, outpostSquares, pawnWeaknesses, rookBehind, space, word } from './src/features.ts';
 import { boardHold, undoOnClose } from './src/hold.ts';
 import { lichessBoard } from './src/lichess.ts';
-import { linkMoves, md } from './src/md.ts';
+import { dress, linkMoves, md } from './src/md.ts';
+import { pawnDiagram } from './src/diagram.ts';
 import { ASK_PLAN, JUDGE, LEGEND, PAIR, PLANNER, PLAN_CHOSEN, PLAN_PICKER, PLAN_SYSTEM, PROPOSER, REPAIR, MAX_WORDS, CHECKS_MARK, askSystemFor, checkAnswer, stepModels, systemFor, withConceptsEntry } from './src/prompt.ts';
 import { closingOf } from './src/closing.ts';
 import { badLines, chosenGrade, goodEnough, moveGrade, plainText, runsIn } from './src/writer.ts';
@@ -57,6 +58,17 @@ assert.equal(md('Here: the rook. Rule: none'), '<p>Here: the rook. Rule: none</p
 assert.equal(md('c6 holds.\n\n**More to check**\n- **Bc7** loses.'),
   '<p>c6 holds.</p><details><summary>More to check</summary><ul><li><strong>Bc7</strong> loses.</li></ul></details>');
 assert.equal(md('c6 holds. More to check: none'), '<p>c6 holds. More to check: none</p>');
+// the look of an answer: a bold first sentence leads, a plan's first list is its steps, the price stands apart
+assert.equal(dress(md('**Aim at h3.** Then wait.\n\n- Bb6\n- Bb7\n\n**The price:** none.\n\n- a'), true),
+  '<p class="lead">Aim at h3.</p><p>Then wait.</p><ul class="steps"><li>Bb6</li><li>Bb7</li></ul><p class="price"><strong>The price:</strong> none.</p><ul><li>a</li></ul>');
+assert.equal(dress(md('**Aim at h3.**\n\n- a')), '<p class="lead">Aim at h3.</p><ul><li>a</li></ul>');
+assert.equal(dress(md('**Bc4** loses. **Why.**')), '<p><strong>Bc4</strong> loses. <strong>Why.</strong></p>');
+// a structure's diagram: its pawns only, the marked squares under them, an arrow for a break; turned round for Black
+{
+  const fen = '4k3/8/3p4/4p3/4P3/8/8/4K3 b - - 0 1', shapes = [{ orig: 'e5', brush: 'green' }, { orig: 'd6', dest: 'd5', brush: 'green' }];
+  const white = pawnDiagram(fen, shapes, false), black = pawnDiagram(fen, shapes, true);
+  assert.deepEqual([white.match(/scale/g)!.length, white.includes('M40 30h10v10h-10z"/><path d="M5'), black.includes('M30 40h10v10h-10z"/><path d="M5')], [3, true, true]);
+}
 
 // move links: each numbered variation links to its line at that move; a "Why" line keeps its main line's moves
 // before it; a move with two possible histories (1...Kd8) or no move number before it (Kd2) is not linked

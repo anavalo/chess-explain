@@ -2,7 +2,9 @@ import { isOpenRouter, llmWith, sanToUci, startEngines, uciEngine } from './expl
 import { panelRequests } from './request.ts';
 import { boardHold } from './hold.ts';
 import { inTab, lichessBoard } from './lichess.ts';
-import { linkMoves, md } from './md.ts';
+import { dress, linkMoves, md } from './md.ts';
+import { winChance } from './writer.ts';
+import { pawnDiagram } from './diagram.ts';
 import type { Llm } from './explain.ts';
 import type { Again, ExplainGot, PlanGot, ResultRow, TaskResult } from './request.ts';
 import type { View } from './hold.ts';
@@ -85,7 +87,7 @@ for (const s of switches) s.onchange = () => { setAsk(s.checked); chrome.storage
 let busy = false;
 const setBusy = (on: boolean) => {
   busy = on;
-  for (const b of document.querySelectorAll('#go, #plan, #own-go, .again')) b.setAttribute('aria-disabled', String(on));
+  for (const b of document.querySelectorAll('#go, #plan, .again')) b.setAttribute('aria-disabled', String(on));
 };
 // what a screen reader hears: each stage once, then that the result is there (never the seconds or the streamed text)
 const say = (text: string) => { document.getElementById('said')!.textContent = text; };
@@ -184,10 +186,13 @@ async function playOn(area: HTMLElement, b: BoardPosition, sans: string[] = [], 
   }
 }
 
+/** An answer's HTML: its moves as links (see linkMoves), dressed for the panel; `plan`: its first list is the steps of a plan. */
+const answerHtml = (text: string, lines: string[], plan = false) => linkMoves(dress(md(text), plan), lines);
+
 /** The answer, returned; a move link in it plays its line (one of `lines`, from b's position) on the lichess board. `cls`
     adds a class: the pawn structure's box is such a text too. */
-function answerText(text: string, lines: string[], b: BoardPosition, cls = '') {
-  const area = out, answer = el('div', `answer ${cls}`.trim(), { html: linkMoves(md(text), lines) });
+function answerText(text: string, lines: string[], b: BoardPosition, { cls = '', plan = false } = {}) {
+  const area = out, answer = el('div', `answer ${cls}`.trim(), { html: answerHtml(text, lines, plan) });
   answer.onclick = e => {
     const a = e.target instanceof Element && e.target.closest<HTMLElement>('a[data-line]');
     if (!a) return;
@@ -197,17 +202,27 @@ function answerText(text: string, lines: string[], b: BoardPosition, cls = '') {
   return answer;
 }
 
+/** The winning chances of an eval as the rows show it ("+0.35", "mates in 3"), in percent, for the length of its bar. */
+const winning = (shown: string) => (shown.startsWith('mates') ? 100 : shown.startsWith('gets') ? 0 : Math.round(winChance(parseFloat(shown) * 100)));
+
 /** The moves: which position the result is for, with the way back to it, then a task result's rows (see explainMove). */
 function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: BoardPosition) {
-  const area = out, moves = el('div', 'moves'), head = el('div', 'head', {}, moves);
+  const area = out, moves = el('div', 'card moves'), head = el('div', 'head', {}, moves);
   const [, side, , , , no] = b.fen.split(' ');
-  el('span', '', { text: result.head ? `${result.head.label}, move ${no} · ${result.head.pill}` : `Move ${no}, ${side === 'w' ? 'White' : 'Black'} to play` }, head);
+  if (result.head) {
+    const { label, pill } = result.head;
+    el('h2', '', { text: label }, head);
+    el('span', `pill ${pill === 'Good enough' ? 'good' : pill === 'Not good enough' ? 'bad' : ''}`.trim(), { text: pill }, head);
+    el('i', '', {}, head); // the rest on a second line
+  }
+  el('span', '', { text: `Move ${no}, ${side === 'w' ? 'White' : 'Black'} to play` }, head);
   el('button', 'link', { text: 'Back to position' }, head).onclick = () => playOn(area, b);
   for (const m of result.rows) {
     const row = el('div', `move ${m.kind}`, {}, moves);
-    el('span', '', { text: m.move }, row);
+    el('b', '', { text: m.move }, row);
     el('small', '', { text: m.label }, row);
     el('span', 'eval', { text: m.eval }, row);
+    el('div', 'chance', {}, row).style.setProperty('--win', `${winning(m.eval)}%`);
   }
   const bad = b.practice && result.rows.find(m => m.punish);
   if (!bad) return;
@@ -220,15 +235,16 @@ function moveRows(result: { head?: TaskResult['head']; rows: ResultRow[] }, b: B
 /** Shows a task's result (see explainMove) for the position `b`: every word in it comes from the task. */
 function render(result: TaskResult, b: BoardPosition) {
   moveRows(result, b);
-  answerText(result.text, result.lines, b);
+  answerText(result.text, result.lines, b, { plan: !!result.head && result.head.pill !== 'Not good enough' });
   if (result.note) el('p', 'note', { text: `${result.note} ` });
 }
 
 /** The pawn structure's box: its text (see answerText), then a button that draws the structure on `board` with `shapes`,
     the plan's own. `shown.on` keeps the button's state from the box shown while the engines run to the plan's. */
 function structureCard(box: StructureBox, lines: string[], b: BoardPosition, board: TabBoard, shapes: BoardShapes, shown: { on: boolean }) {
-  const area = out, card = answerText(box.text, lines, b, 'card structure');
+  const area = out, card = answerText(box.text, lines, b, { cls: 'card structure' });
   if (!box.shapes.length) return;
+  card.insertAdjacentHTML('afterbegin', pawnDiagram(...box.shapes[0], b.fen.split(' ')[1] === 'b'));
   const foot = el('p', 'foot', {}, card), button = el('button', 'link', {}, foot), key = el('small', '', { text: 'Circles: the pawns that make this structure. Arrows: pawn breaks still possible.' }, foot);
   const draw = () => {
     button.textContent = shown.on ? 'Hide it on the board' : 'Show it on the board';
@@ -286,7 +302,7 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
   const onText = (t: string) => {
     if (text === null) s.step('Writing');
     text = t;
-    frame ||= requestAnimationFrame(() => { frame = 0; redraw(() => (card.innerHTML = linkMoves(md(text!), lines))); });
+    frame ||= requestAnimationFrame(() => { frame = 0; redraw(() => (card.innerHTML = answerHtml(text!, lines))); });
   };
   const typed = moveBox.value;
   let got: ExplainGot | null;
@@ -317,6 +333,7 @@ async function explain(llm: Llm, board: TabBoard, again?: Again | null) {
       el('button', 'quiet again', { text }).onclick = () => {
         if (busy) return;
         document.querySelector<HTMLInputElement>('input[name="view"][value="plan"]')!.click();
+        document.querySelector<HTMLInputElement>(`input[name="for"][value="${own ? 'own' : 'best'}"]`)!.click();
         run((l, bd) => plan(l, bd, { at: b, own }), 'plan');
       };
     };
@@ -375,10 +392,15 @@ document.getElementById('form')!.onsubmit = e => {
   e.preventDefault();
   run(explain, 'explain');
 };
-document.getElementById('plan')!.onclick = () => run(plan, 'plan');
-const ownBox = document.querySelector<HTMLInputElement>('#own')!;
-document.getElementById('own-form')!.onsubmit = e => {
+// Plan has two questions, the best plan or one for the player's own move, and one button for both
+const planForm = document.querySelector<HTMLFormElement>('#plan-form')!, ownBox = document.querySelector<HTMLInputElement>('#own')!;
+planForm.onchange = e => {
+  if (!(e.target instanceof HTMLInputElement) || e.target.name !== 'for') return;
+  planForm.closest('section')!.classList.toggle('own', e.target.value === 'own');
+};
+planForm.onsubmit = e => {
   e.preventDefault();
+  if (planForm.querySelector<HTMLInputElement>('input[name="for"]:checked')!.value === 'best') return run(plan, 'plan');
   const own = ownBox.value.trim();
   run(async (l, bd) => { await plan(l, bd, { own }); if (ownBox.value.trim() === own) ownBox.value = ''; }, 'plan'); // asked about once, as in Explain
 };

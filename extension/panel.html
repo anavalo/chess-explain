@@ -3,110 +3,148 @@
 <meta charset="utf-8">
 <title>chess-explain</title>
 <style>
-  /* --accent: links, focus, the picked tab. --fill: filled buttons and a switch that is on, dark enough for white text in
-     both schemes. Red means one thing here: the worse move. */
+  /* The panel stands beside lichess, so it takes lichess's own greys. Ink fills the one button that starts a request and a switch
+     that is on. Blue is for what can be clicked: links and the moves of a line. Green is the better move; red means one thing
+     here: the worse move. */
   :root {
     color-scheme: light dark;
-    --bg: #fafaf9; --card: #fff; --text: #1c1917; --muted: #78716c; --border: #e7e5e4; --edge: #8c8580;
-    --accent: #2563eb; --fill: #2563eb; --good: #15803d; --good-bg: #f0fdf4; --bad: #b91c1c; --bad-bg: #fef2f2;
+    --bg: #edebe9; --card: #fff; --sunk: #e1deda; --text: #2e2a27; --muted: #69625c; --border: #d9d5d0; --edge: #89827b;
+    --ink: #2e2a27; --on-ink: #fff; --accent: #1a5fb4; --good: #3c7a1e; --bad: #b3261e; --dark-sq: #b58863; --light-sq: #f0d9b5;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1c1917; --card: #292524; --text: #e7e5e4; --muted: #a8a29e; --border: #3a3532; --edge: #78716c;
-      --accent: #60a5fa; --good: #4ade80; --good-bg: #14261b; --bad: #f87171; --bad-bg: #2c1717;
+      --bg: #161512; --card: #262421; --sunk: #0f0e0c; --text: #dedad5; --muted: #a09a93; --border: #393631; --edge: #77716a;
+      --ink: #e6e2dc; --on-ink: #1d1b18; --accent: #74b3f5; --good: #8cc265; --bad: #f2827a; --dark-sq: #8f6b4e; --light-sq: #cdb593;
     }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { font: 15px/1.5 system-ui, -apple-system, sans-serif; margin: 0; padding: 6px 16px 24px; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.55 system-ui, -apple-system, sans-serif; max-width: 640px; margin: 0 auto; padding: 4px 14px 28px; background: var(--bg); color: var(--text); }
+  p, h2, h3 { margin: 0; }
   ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  small, .hint, .note { font-size: 13px; color: var(--muted); }
-  .hint { margin: 14px 0 0; }
-  .note { margin: 0; line-height: 1.45; }
+  small, .hint, .note { font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .out > .note { padding: 0 4px; }
+  .hint { margin: 12px 4px 0; text-wrap: pretty; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  label input[type="radio"]:not(.pick input) { position: absolute; opacity: 0; pointer-events: none; }
 
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
-  #view { display: flex; gap: 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  #view { display: flex; gap: 20px; padding-left: 4px; }
   #view label { cursor: pointer; }
-  #view input { position: absolute; opacity: 0; pointer-events: none; }
-  #view span { display: block; padding: 9px 0 8px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 14px; font-weight: 600; color: var(--muted); }
+  #view span { display: block; padding: 8px 0 5px; border-bottom: 2px solid transparent; font-size: 16px; font-weight: 650; color: var(--muted); }
   #view span:hover, #view input:checked + span { color: var(--text); }
-  #view input:checked + span { border-color: var(--accent); }
-  #view input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  #view input:checked + span { border-color: var(--text); }
+  #view input:focus-visible + span, .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 
-  form { display: flex; gap: 8px; margin: 0; }
-  form input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
-  form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  /* what is asked: one card in each view, with its one filled button */
+  .card { padding: 14px; border-radius: 12px; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .07); }
+  .ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 9px; background: var(--sunk); }
+  .seg label { cursor: pointer; }
+  .seg span { display: block; padding: 5px 8px; border-radius: 7px; text-align: center; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .seg span:hover { color: var(--text); }
+  .seg input:checked + span { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .18); }
+  @media (prefers-color-scheme: dark) { .seg input:checked + span { background: #3b3833; } }
+  .line-up, #key-form { display: flex; gap: 8px; margin: 0; }
+  .line-up button:only-child, #plan { flex: 1; }
+  .own #plan { flex: none; }
+  .own .toggle, .own .for-best, [data-view="plan"]:not(.own) .for-own { display: none; }
+  input:not([type]), input[type="password"] { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 9px; background: transparent; color: var(--text); font: inherit; }
+  input:not([type]):focus, input[type="password"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   ::placeholder { color: var(--muted); opacity: 1; }
-  button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--fill); color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
-  button:hover { background: color-mix(in srgb, var(--fill) 88%, #000); }
+  .ask .note { padding: 0 2px; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .toggle small { margin-left: 4px; font-weight: 400; }
+  .toggle input { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--edge); position: relative; cursor: pointer; transition: background .2s; }
+  .toggle input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--card); transition: transform .2s; }
+  .toggle input:checked { background: var(--ink); }
+  .toggle input:checked::before { transform: translateX(14px); }
+
+  button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 9px; background: var(--ink); color: var(--on-ink); font: 600 14px system-ui, -apple-system, sans-serif; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--ink) 86%, var(--card)); }
   /* one filled button a view: Save until there is a key, then Explain or Find plan */
   .quiet, .no-key #go, .no-key #plan, body:not(.no-key) #key-form button { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
-  .quiet:hover, .no-key #go:hover, .no-key #plan:hover, body:not(.no-key) #key-form button:hover { background: var(--card); }
-  .quiet { min-height: 34px; align-self: flex-start; }
-  .link, .link:hover { min-height: 0; padding: 0; border-radius: 4px; background: none; color: var(--accent); font-weight: 400; font-size: 13px; }
+  .quiet:hover, .no-key #go:hover, .no-key #plan:hover, body:not(.no-key) #key-form button:hover { background: var(--sunk); }
+  .quiet { min-height: 36px; align-self: flex-start; }
+  .link, .link:hover { min-height: 0; padding: 0; border-radius: 4px; background: none; color: var(--accent); font-weight: 500; font-size: 13px; }
   .link:hover, .note a:hover { text-decoration: underline; text-underline-offset: 2px; }
   .note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-  button[aria-disabled="true"]:not(.link) { background: var(--border); color: var(--muted); box-shadow: none; cursor: wait; }
+  button[aria-disabled="true"]:not(.link) { background: var(--sunk); color: var(--muted); box-shadow: none; cursor: wait; }
   .link[aria-disabled="true"] { color: var(--muted); cursor: wait; }
-  .icon, .icon:hover { display: grid; place-items: center; width: 30px; min-height: 30px; padding: 0; margin-right: -6px; background: transparent; color: var(--muted); }
-  .icon:hover, .icon[aria-expanded="true"] { background: var(--card); color: var(--text); }
+  .icon, .icon:hover { display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; background: transparent; color: var(--muted); }
+  .icon:hover, .icon[aria-expanded="true"] { background: var(--sunk); color: var(--text); }
 
-  .card { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-  .settings { display: grid; gap: 18px; margin-bottom: 16px; }
-  .field { display: grid; gap: 8px; }
+  .settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 12px; }
+  .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .field-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; font-weight: 600; }
   #key-status { font-size: 13px; font-weight: 400; color: var(--muted); }
   #key-status.ok { color: var(--good); }
   .pick { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; font-size: 14px; cursor: pointer; }
-  .pick input { margin: 0; accent-color: var(--accent); translate: 0 1px; }
+  .pick input { margin: 0; accent-color: var(--ink); translate: 0 1px; }
   .pick small { grid-column: 2; }
   .no-key #key-remove, .openrouter .pick:not(.router), body:not(.openrouter) .pick.router { display: none; }
 
-  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; cursor: pointer; }
-  .toggle input { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--edge); position: relative; cursor: pointer; transition: background .2s; }
-  .toggle input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
-  .toggle input:checked { background: var(--fill); }
-  .toggle input:checked::before { transform: translateX(14px); }
-  #plan { width: 100%; }
-  #own-form { margin-top: 8px; }
-  #own-form button { min-height: 40px; }
-
-  .out { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .out { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
   .out:empty { display: none; }
-  .status { order: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } /* after the text: nothing moves when it goes */
-  .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  .status { order: 1; display: flex; align-items: center; gap: 9px; padding: 0 4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } /* after the text: nothing moves when it goes */
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .moves { display: grid; gap: 4px; }
-  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 2px; font-size: 13px; color: var(--muted); }
-  .head .link { flex: none; }
-  .move { display: flex; align-items: center; min-height: 34px; padding: 4px 10px; border-radius: 8px; background: var(--card); font-weight: 600; }
-  .move small { margin: 0 auto 0 8px; font-weight: 400; color: inherit; }
-  .move.best { background: var(--good-bg); color: var(--good); }
-  .move.compared { background: var(--bad-bg); color: var(--bad); }
-  .eval { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+  /* the moves: each with its winning chances as a bar, so that what the worse one costs can be seen */
+  .moves { display: grid; gap: 12px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .head h2 { flex: 1; font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; color: var(--text); }
+  .head .link { flex: none; margin-left: auto; }
+  .head i { flex: 0 0 100%; height: 0; }
+  .pill { padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, currentColor 13%, transparent); font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .pill.good { color: var(--good); }
+  .pill.bad { color: var(--bad); }
+  .move { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; column-gap: 8px; --tone: var(--muted); }
+  .move.best { --tone: var(--good); }
+  .move.compared { --tone: var(--bad); }
+  .move b { font-size: 16px; font-weight: 700; line-height: 1.4; }
+  .eval { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--tone); }
+  .chance { grid-column: 1 / -1; height: 5px; margin-top: 3px; border-radius: 3px; overflow: hidden; background: var(--sunk); }
+  .chance::before { content: ''; display: block; width: var(--win); height: 100%; border-radius: 3px; background: var(--tone); }
+
+  .answer { padding: 0 4px; text-wrap: pretty; }
   .answer:empty { display: none; } /* until the streamed answer's first words */
   .answer > * { margin: 0 0 12px; }
   .answer > :last-child { margin-bottom: 0; }
-  .answer h3 { font-size: 15px; }
-  .answer ul, .answer ol { padding-left: 1.3em; }
+  .answer h3 { font-size: 15px; font-weight: 700; }
+  .answer .lead { font-size: 18px; font-weight: 650; line-height: 1.38; letter-spacing: -.01em; text-wrap: pretty; }
+  .answer ul, .answer ol { padding-left: 1.25em; }
   .answer li + li { margin-top: 6px; }
+  .answer li::marker { color: var(--muted); }
   .answer strong { font-weight: 650; }
-  .answer a { padding: 2px 3px; margin: 0 -3px; border-radius: 4px; color: var(--accent); text-decoration: none; }
-  .answer a:hover, .answer a[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
-  .answer a[aria-current] { box-shadow: inset 0 0 0 1px var(--accent); } /* the move on the board */
+  /* a plan's steps, in order: a track from one to the next */
+  .answer .steps { margin-bottom: 16px; padding: 0; list-style: none; counter-reset: step; }
+  .answer .steps li { position: relative; margin: 0; padding: 0 0 12px 32px; counter-increment: step; }
+  .answer .steps li:last-child { padding-bottom: 0; }
+  .answer .steps li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 21px; height: 21px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 700; line-height: 21px; text-align: center; }
+  .answer .steps li:not(:last-child)::after { content: ''; position: absolute; left: 10px; top: 25px; bottom: 2px; border-left: 1px solid var(--edge); }
+  /* a line of moves: one strip, each move in it plays the line up to there */
+  .answer a { color: var(--accent); font-weight: 500; text-decoration: none; border-radius: 4px; }
+  .answer .line { padding: 1px 4px 2px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 9%, transparent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .answer a { padding: 1px 2px 2px; margin: 0 -2px; }
+  .answer a:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .answer a[aria-current] { background: var(--accent); color: var(--card); } /* the move on the board */
   .answer code { font: 13px ui-monospace, monospace; }
-  .answer .closing { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  .answer .price { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .answer .closing { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .07); }
   .answer details { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .answer summary { width: fit-content; padding: 2px 3px; margin: 0 -3px; border-radius: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .answer summary { width: fit-content; border-radius: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
   .answer summary:hover { color: var(--text); }
   .answer details > :not(summary) { margin: 10px 0 0; }
-  .structure { font-size: 14px; }
-  .structure h3 { margin-bottom: 4px; }
-  .structure p:has(+ ul) { font-size: 13px; color: var(--muted); }
+  .structure { padding: 14px; font-size: 14px; }
+  .structure .pawns { float: right; width: 120px; height: 120px; margin: 2px 0 8px 14px; border-radius: 6px; }
+  .structure h3 { margin-bottom: 4px; line-height: 1.35; }
+  .structure ul { clear: both; }
+  .structure p:has(+ ul) { clear: both; font-size: 13px; color: var(--muted); }
   .structure .foot { display: grid; gap: 4px; justify-items: start; }
   .structure .foot small { color: var(--muted); }
+  .error { border-left: 0; color: var(--bad); font-size: 14px; }
   .hunt { display: none; font-size: 14px; }
   .hunt p { margin: 0 0 8px; }
   .hunting .hunt { display: block; }
@@ -143,23 +181,34 @@
   </div>
 </section>
 <section data-view="explain">
-  <form id="form">
-    <input id="move" placeholder="Move (optional)" aria-label="Move to compare with, optional" autocomplete="off" spellcheck="false">
-    <button id="go">Explain</button>
+  <form id="form" class="card ask">
+    <div class="line-up">
+      <input id="move" placeholder="Move (optional)" aria-label="Move to compare with, optional" autocomplete="off" spellcheck="false">
+      <button id="go">Explain</button>
+    </div>
+    <label class="toggle"><span>Ask Stockfish <small>checks more lines, slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   </form>
-  <label class="toggle"><span>Ask Stockfish <small>the model tries moves and checks its lines: slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   <div id="out-explain" class="out"></div>
   <p class="hint">Why the engine's top move beats the next game move, or your own: play it on the board, or type it above.</p>
 </section>
 <section data-view="plan" hidden>
-  <button id="plan" type="button">Find plan</button>
-  <form id="own-form">
-    <input id="own" placeholder="My move (optional)" aria-label="Your move to plan for, optional" autocomplete="off" spellcheck="false">
-    <button id="own-go" class="quiet">Plan for my move</button>
+  <form id="plan-form" class="card ask">
+    <div class="seg" role="radiogroup" aria-label="Which plan">
+      <label><input type="radio" name="for" value="best" autocomplete="off" checked><span>Best plan</span></label>
+      <label><input type="radio" name="for" value="own" autocomplete="off"><span>For my move</span></label>
+    </div>
+    <div class="line-up">
+      <input id="own" class="for-own" placeholder="Your move" aria-label="Your move; empty: the one on the board" aria-describedby="own-note" autocomplete="off" spellcheck="false">
+      <button id="plan">Find plan</button>
+    </div>
+    <label class="toggle"><span>Ask Stockfish <small>checks more lines, slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
+    <p id="own-note" class="note for-own">Type it, or play it on the board and leave this empty.</p>
   </form>
-  <label class="toggle"><span>Ask Stockfish <small>the model tries moves and checks its lines: slower</small></span><input name="ask" type="checkbox" role="switch" autocomplete="off"></label>
   <div id="out-plan" class="out"></div>
-  <p class="hint">The best plan for the side to move, with its first move and key squares marked on the board. In a known pawn structure, that side's usual plans too.<br><br>Have a move in mind? <b>Plan for my move</b> finds a plan that goes with it, even when it is not the best move: play it on the board, or type it above.</p>
+  <div class="hint">
+    <p class="for-best">The best plan for the side to move, with its first move and key squares on the board.</p>
+    <p class="for-own">A plan that goes with the move you have in mind, even when it is not the best one.</p>
+  </div>
 </section>
 <p id="said" class="sr" role="status"></p>
 <script type="module" src="panel.js"></script>
